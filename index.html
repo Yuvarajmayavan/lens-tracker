@@ -1,122 +1,126 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Lens tracking demo</title>
-<meta name="claude:search" content="A phone-first demo app for tracking lens orders from order to delivery and return, using sample orders. Each person picks a name under sales, office or delivery, enters a PIN and sees only their own tasks: placing orders, scanning labels with the live camera, billing, choosing who packs and delivers, dispatching with photo proof, and closing standby or consignment lenses. Cobalt blue login, white screens, a step timeline for every order. Also known as an order, inventory or consignment tracker.">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0f1c);--soft:light-dark(#f1f3f7,#161c2e);--ink:light-dark(#0f1526,#eef1fa);--mut:light-dark(#566079,#a3adc6);--line:light-dark(#d9deea,#2b3450);--blue:light-dark(#1238d6,#8ea6ff);--field:#1238d6;--red:light-dark(#c42a0c,#ff8d70);--redbg:light-dark(#ffe7e0,#43190f);--amb:light-dark(#8a5200,#ffc56b);--ambbg:light-dark(#fff0d2,#3b2a0b);--grn:light-dark(#0c6b45,#6fdcab);--grnbg:light-dark(#dff5ea,#0d3324)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Hanken Grotesk",system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
-h1,h2,h3,p{margin:0}h2{font-size:19px;line-height:1.2}h3{font-size:16px;line-height:1.3}
-button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
-:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-.wrap{max-width:680px;margin:auto;padding-inline:16px}.mut{color:var(--mut)}.sm{font-size:14px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sp{justify-content:space-between}
-.b{min-height:46px;padding:10px 16px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);font-weight:600;text-align:center;text-decoration:none;color:var(--ink);display:inline-flex;align-items:center;justify-content:center}
-.b.p{background:var(--field);border-color:var(--field);color:#fff}.b.d{color:var(--red)}.b:disabled{opacity:.45;cursor:not-allowed}.b.w{width:100%}
-.tag{font-size:13px;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--soft);white-space:nowrap}.tag.r{background:var(--redbg);color:var(--red)}.tag.a{background:var(--ambbg);color:var(--amb)}.tag.g{background:var(--grnbg);color:var(--grn)}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-</style></head><body>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<!-- Orders and photos stay on the phone: this page may not send anything to another website -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Lens tracking</title>
+<meta name="description" content="Demo app that follows every lens from order to delivery and return. Every lens has one responsible person until it is invoiced or returned.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1238d6">
+<meta name="text-scale" content="scale">
+<meta name="app-version" content="2026.12.26-cc9f93">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+<link rel="modulepreload" href="js/core.js">
+<link rel="modulepreload" href="js/ui.js">
+<link rel="modulepreload" href="js/photos.js">
+<link rel="modulepreload" href="js/scan.js">
+<link rel="modulepreload" href="js/views.js">
+<link rel="modulepreload" href="js/sheets.js">
+<script src="parser.js" defer></script>
+<script src="js/app.js" type="module"></script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+<symbol id="i-lens" viewBox="0 0 512 512"><g transform="translate(256 256) rotate(80) scale(1.18) translate(-256 -256)" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="26"><path d="M352 224C392 158 352 74 262 72c-36-1-70 10-94 30"/><path d="M160 288c-40 66 0 150 90 152 36 1 70-10 94-30"/><circle cx="256" cy="256" r="104" style="fill:var(--optic,none)"/></g></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500 10 17.500 19.500 7"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5.500A1.500 1.500 0 0 1 5.500 4H8M16 4h2.500A1.500 1.500 0 0 1 20 5.500V8M20 16v2.500a1.500 1.500 0 0 1-1.500 1.500H16M8 20H5.500A1.500 1.500 0 0 1 4 18.500V16M7.500 12h9"/></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M4.500 8h3L9 5.500h6L16.500 8h3A1.500 1.500 0 0 1 21 9.500v8a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500v-8A1.500 1.500 0 0 1 4.500 8z"/><circle cx="12" cy="13" r="3.500"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 8 4.300v9.400L12 21l-8-4.300V7.300zM4.300 7.400 12 11.600l7.700-4.200M12 11.600V21"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M10.500 6H20M10.500 12H20M10.500 18H20M3.500 6l1.300 1.300L7.300 5M3.500 12l1.300 1.300L7.300 11M3.500 18l1.300 1.300L7.300 17"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="m16 16 4.500 4.500"/></symbol>
+<symbol id="i-clip" viewBox="0 0 24 24"><path d="M8.500 5h-2A1.500 1.500 0 0 0 5 6.500v13A1.500 1.500 0 0 0 6.500 21h11a1.500 1.500 0 0 0 1.500-1.500v-13A1.500 1.500 0 0 0 17.500 5h-2M8.500 3.500h7V7h-7zM9 12h6M9 16h4"/></symbol>
+<symbol id="i-receipt" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9.500 8.500h5M9.500 12.500h5"/></symbol>
+<symbol id="i-truck" viewBox="0 0 24 24"><path d="M9 16.500h6M4.700 16.500H3v-10h11v10M14 10h3.500L21 13.500v3h-1.500"/><circle cx="6.900" cy="17" r="2.100"/><circle cx="17.300" cy="17" r="2.100"/></symbol>
+<symbol id="i-hospital" viewBox="0 0 24 24"><path d="M5 21V5.500A1.500 1.500 0 0 1 6.500 4h11A1.500 1.500 0 0 1 19 5.500V21M3 21h18M12 7.500v5M9.500 10h5M10 21v-4h4v4"/></symbol>
+<symbol id="i-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.300 2.800 2.800L16 9.500"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.500"/><path d="M5 20c.6-3.800 3.400-6 7-6s6.400 2.200 7 6"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.500" r="3"/><path d="M3 19c.5-3.300 2.800-5 6-5s5.500 1.700 6 5M15.500 5.800a3 3 0 0 1 0 5.400M17.500 14.300c2 .6 3.200 2.200 3.500 4.700"/></symbol>
+<symbol id="i-bus" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="13.500" rx="2.500"/><path d="M4 11.500h16M7 17.500V20M17 17.500V20M8 14.500h.01M16 14.500h.01"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.800h4"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 6 4 10l4 4M4 10h10.500a5 5 0 0 1 0 10H11"/></symbol>
+<symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 7.500l4-4 4 4M7 11.500H5v9h14v-9h-2"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.500" r="4"/><path d="m11 12.500 8.500-8.500M16 7.500l3 3"/></symbol>
+<symbol id="i-install" viewBox="0 0 24 24"><path d="M12 4v11M8 11.500l4 4 4-4M5 20h14"/></symbol>
+<symbol id="i-out" viewBox="0 0 24 24"><path d="M14 4H6.500A1.500 1.500 0 0 0 5 5.500v13A1.500 1.500 0 0 0 6.500 20H14M10 12h10.500M17 8.500l3.500 3.500-3.500 3.500"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5.500 13.500H11L10 21l8-11h-5.500z"/></symbol>
+<symbol id="i-del" viewBox="0 0 24 24"><path d="M9 5.500h11v13H9L3 12zM12 9.500l5 5M17 9.500l-5 5"/></symbol>
+<symbol id="i-reset" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.300-4L4 9M4 4.500V9h4.500M4 13a8 8 0 0 0 14.300 4L20 15M20 19.500V15h-4.500"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 21 20H3zM12 10v4.500M12 17.300h.01"/></symbol>
+<symbol id="i-hand" viewBox="0 0 24 24"><path d="M6.500 9h11l1 11.500h-13zM9 11.500V7.500a3 3 0 0 1 6 0v4"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-9 9M10 6H6.500A1.500 1.500 0 0 0 5 7.500v10A1.500 1.500 0 0 0 6.500 19h10a1.500 1.500 0 0 0 1.500-1.500V14"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 20l1.300-3.900A8 8 0 1 1 8.200 19zM8.500 10h7M8.500 13.500h4.500"/></symbol>
+<symbol id="i-photo" viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="14" rx="2"/><path d="m4 16 4.500-4.500 4 4L15 13l5 5"/><circle cx="15.500" cy="9" r="1"/></symbol>
+</svg>
 
-<style>
-[hidden]{display:none!important}
-#login{min-height:100dvh;background:var(--field);color:#fff;padding:36px 0 32px}#login :focus-visible,header :focus-visible{outline-color:#fff}
-#login h1{font-size:clamp(38px,11vw,54px);line-height:1;letter-spacing:-.03em}.lsub{font-size:18px;line-height:1.35;margin:12px 0 26px;max-width:26em}
-#login h2{margin:22px 0 10px}#namesBtn{margin-top:16px;background:#0c2aa8;border-color:#0c2aa8;color:#fff}.f textarea{line-height:1.5;resize:vertical}.note{margin-top:22px;font-size:14px;max-width:42em}
-.roles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:#0c2aa8;border-radius:12px;padding:4px}
-.roles button{border:0;background:none;color:#fff;border-radius:9px;min-height:48px;font-weight:600}.roles button[aria-pressed=true]{background:#fff;color:#1238d6}
-.names{display:grid;gap:8px}@media(min-width:560px){.names{grid-template-columns:1fr 1fr}}
-.names button{display:flex;align-items:center;gap:12px;background:#fff;color:#0f1526;border:0;border-radius:12px;padding:10px 14px;min-height:62px;font-size:18px;text-align:start}.names b{flex:1;font-weight:600}
-.cnt{font-size:14px;font-weight:600;color:#1238d6;background:#e6ebff;border-radius:7px;padding:3px 9px}
-.av{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:18px;background:#ffd23f;color:#0f1526}.av.big{width:76px;height:76px;font-size:34px;margin:14px auto 10px}
-.pinbox{text-align:center;max-width:320px;margin:auto}.pinbox h2{margin:0!important;font-size:26px}.pins{display:flex;gap:16px;justify-content:center;margin:22px 0 10px}.pins i{width:18px;height:18px;border-radius:50%;border:2px solid #fff}.pins i.on{background:#fff}
-.lm{min-height:46px;font-weight:600}.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.pad button{min-height:64px;border:0;border-radius:14px;background:#0c2aa8;color:#fff;font-size:26px;font-weight:600;display:grid;place-items:center}.pad button:active{background:#fff;color:#1238d6}
-.lnk{border:0;background:none;min-height:44px;padding:4px 8px;font-weight:600;color:var(--blue);text-decoration:underline;text-underline-offset:3px}.lnk.w{color:#fff}
-</style>
-<div id="login" hidden></div>
+<main id="login" hidden>
+  <div class="lhero">
+    <svg class="dial" id="dial" aria-hidden="true"><use href="#i-lens"/></svg>
+    <h1>Lens tracking</h1>
+    <p>Every lens has one responsible person, until it is invoiced or returned.</p>
+  </div>
+  <div class="lpanel" id="lpanel"></div>
+</main>
+
 <div id="app" hidden>
-<style>
-#app{min-height:100dvh;display:flex;flex-direction:column}main{flex:1}
-header{background:var(--field);color:#fff;padding:12px 0 18px}
-.who{border:0;background:none;color:#fff;display:flex;align-items:center;gap:10px;text-align:start;padding:4px 0;min-height:48px;line-height:1.2}.who small{display:block;font-size:14px}
-header .out{background:#0c2aa8;border-color:#0c2aa8;color:#fff}
-.head{font-size:clamp(28px,8vw,38px);font-weight:700;line-height:1.05;letter-spacing:-.02em;margin-top:14px}.sub{margin-top:6px}
-nav{position:fixed;inset:auto 0 0 0;z-index:5;background:var(--bg);border-top:1px solid var(--line)}
-nav .wrap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
-nav button{position:relative;border:0;background:none;min-height:62px;font-weight:600;font-size:14px;color:var(--mut);display:grid;justify-items:center;align-content:center;gap:2px;padding:4px}
-nav button[aria-pressed=true]{color:var(--blue);box-shadow:inset 0 3px var(--blue)}
-nav em{position:absolute;top:6px;left:calc(50% + 8px);font-style:normal;font-size:13px;line-height:20px;min-width:20px;padding:0 5px;border-radius:10px;background:#c42a0c;color:#fff}
-main{padding:18px 0 20px}main section{margin-bottom:26px}main section>h2{margin-bottom:10px}
-.b.big{min-height:54px;font-size:17px;gap:8px}.b svg{flex:none}label.b{gap:8px}.top{align-items:flex-start;flex-wrap:nowrap}.top h3,.top>b{flex:1}
-.card{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px;background:var(--bg)}
-.card.tap{width:100%;text-align:start;display:block}.card .ex{margin-top:8px}
-.acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center}.acts .b{flex:1 1 auto}
-.lrs{display:grid;gap:6px;margin:10px 0}.lr{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.pw{font-size:17px;font-weight:700;background:var(--ink);color:var(--bg);border-radius:7px;padding:2px 9px;white-space:nowrap}
-.tag.y{background:#ffd23f;color:#0f1526}.tag.i{background:light-dark(#e6ebff,#1a2650);color:var(--blue)}
-.dots{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin-top:12px}
-.dots i{height:6px;border-radius:3px;background:var(--line)}.dots i.on{background:var(--field)}.dots i.stop{background:var(--red)}.dots i.wait{background:#e59a1c}
-.empty{background:var(--soft);border-radius:14px;padding:26px;text-align:center;color:var(--mut)}
-.find{width:100%;min-height:50px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);padding:10px 14px;font-size:16px}
-.seg{display:flex;gap:6px;overflow-x:auto;margin:10px 0 14px}.seg button{flex:none;border:1.5px solid var(--line);background:var(--bg);border-radius:9px;min-height:44px;padding:6px 14px;font-weight:600}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.lens{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:12px 0;border-top:1px solid var(--line);align-items:start}h2+.lens,h3+.lens{border-top:0}.lens>.tag{justify-self:end}.lens>.b{align-self:center}
-.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0 4px}.nums b{display:block;font-size:24px;line-height:1.1}.nums span{font-size:13px;color:var(--mut)}
-footer{background:var(--soft);padding:18px 0 90px;font-size:14px}footer .row{margin-top:10px}
-</style>
-<header><div class="wrap">
- <div class="row sp"><button class="who" id="who" data-a="me"></button><button class="b out" data-a="logout" id="logout">Log out</button></div>
- <p class="head" id="head"></p><p class="sub" id="sub"></p>
-</div></header>
-<p id="full" role="alert" hidden></p>
-<main><div class="wrap" id="main"></div></main>
-<footer><div class="wrap"><p>Demo. The orders, hospitals and serial numbers are made up, and stay only in this browser. <span id="clock"></span></p><p id="space" style="margin-top:8px;font-weight:600"></p>
-<div class="row"><button class="b" data-a="skip" id="skip">Move demo clock 1 day</button><button class="b" data-a="reset" id="reset">Reset demo</button></div></div></footer>
-<nav aria-label="Screens"><div class="wrap" id="tabs"></div></nav>
+  <header class="bar"><div class="in">
+    <button type="button" class="who" data-a="me" aria-haspopup="dialog"><span class="av me" id="av" aria-hidden="true"></span><span><b id="wname"></b><span class="wsub"><small id="wrole"></small><small id="mini" aria-hidden="true"></small></span></span></button>
+    <button type="button" class="ib" id="logout" data-a="logout" aria-label="Change person"><svg class="i" aria-hidden="true"><use href="#i-out"/></svg></button>
+  </div></header>
+  <main id="main">
+    <div class="hero"><svg class="mark" aria-hidden="true"><use href="#i-lens"/></svg><div class="in"><h1 id="head" tabindex="-1"></h1><div class="sub" id="sub"></div></div></div>
+    <div class="pane"><p id="full" role="alert" hidden></p><div class="in" id="page"></div></div>
+    <button type="button" class="fab" id="fab" data-a="new" hidden><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>New order</span></button>
+  </main>
+  <nav class="nav" aria-label="Screens"><ul>
+    <li><button type="button" data-a="tab" data-id="todo"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg><span>My tasks</span><em id="count" hidden></em></button></li>
+    <li><button type="button" data-a="tab" data-id="orders"><svg class="i" aria-hidden="true"><use href="#i-box"/></svg><span>Orders</span></button></li>
+    <li><button type="button" data-a="tab" data-id="open"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg><span>Open lenses</span></button></li>
+  </ul></nav>
 </div>
 
-<style>
-dialog{border:0;padding:0;margin:auto auto 0;width:min(680px,100%);max-width:100%;max-height:92dvh;border-radius:18px 18px 0 0;background:var(--bg);color:var(--ink);overflow:auto}
-dialog::backdrop{background:#070b18a6}
-@media(min-width:720px){dialog{margin:auto;border-radius:18px}}
-.sh{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
-.sb{padding:16px;display:grid;gap:14px}.sb>*{margin:0}
-label.f{display:grid;gap:5px;font-weight:600;font-size:15px}
-.f input,.f select,.f textarea{width:100%;min-height:48px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);padding:10px 12px;font-size:16px;font-weight:400}
-.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
-.line{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(98px,1fr) 54px 32px;gap:6px;align-items:end}.line:not(:has(.x)){grid-template-columns:minmax(0,1.25fr) minmax(98px,1fr) 62px}.line:not(:has(.x))>span{display:none}.line select,.line input{padding-inline:8px 4px}
-.line .x{min-height:48px;border:0;background:none;font-size:22px;color:var(--mut)}
-.pick{display:grid;gap:8px;border:0;padding:0;margin:0}.pick legend{font-weight:600;font-size:15px;margin-bottom:6px;padding:0}
-.pick.h{grid-template-columns:repeat(3,minmax(0,1fr))}
-.pick label{display:flex;align-items:center;gap:10px;min-height:48px;border:1.5px solid var(--line);border-radius:10px;padding:8px 12px;font-weight:500}
-.pick.h label{justify-content:center;padding:8px 4px;text-align:center;font-size:15px}.pick.h input{position:absolute;opacity:0;pointer-events:none}
-.pick label:has(:checked){border-color:var(--blue);background:light-dark(#e9eeff,#1a2650)}.pick label:has(:focus-visible){outline:3px solid var(--blue);outline-offset:2px}
-.pick input{accent-color:#1238d6;width:20px;height:20px;flex:none}
-.err{color:var(--red);font-weight:600;font-size:15px}.err:empty{display:none}
-.slot{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:10px;align-items:center;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px}
-.slot svg{width:24px;height:24px}.slot.ok{border-color:var(--grn);background:var(--grnbg)}
-.msg{border-radius:12px;padding:14px;font-weight:600}.msg:empty{display:none}.msg.bad{background:#c42a0c;color:#fff}.msg.ok{background:#0c6b45;color:#fff}.msg.warn{background:var(--ambbg);color:var(--amb)}
-.tl{list-style:none;padding:0;margin:0}.tl li{position:relative;padding:0 0 18px 30px}.tl li::before{content:"";position:absolute;left:5px;top:4px;width:12px;height:12px;border-radius:50%;background:var(--field);border:2px solid var(--field)}
-.tl li::after{content:"";position:absolute;left:12px;top:22px;bottom:-2px;width:2px;background:var(--line)}.tl li:last-child::after{display:none}
-.tl .todo{color:var(--mut)}.tl .todo::before{background:none;border-color:var(--line)}.tl .side::before{background:#e59a1c;border-color:#e59a1c}.tl .stop::before{background:var(--red);border-color:var(--red)}
-.tl b{display:block}.ph{width:76px;height:76px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block;margin-top:6px}
-.phs{display:flex;flex-wrap:wrap;gap:8px}.phb{border:0;background:none;padding:0;display:inline-block;border-radius:8px}#pprev{display:flex;gap:12px;align-items:center}
-#full{position:sticky;top:0;z-index:4;background:#c42a0c;color:#fff;font-weight:600;padding:12px 16px;margin:0;text-align:center}
-.cam{position:relative;background:#070b18;height:min(48dvh,420px);display:grid;place-items:center;overflow:hidden;transition:box-shadow .15s}.cam.off{height:auto;min-height:92px}.cam.off video{display:none}
-.cam[data-r=ok]{box-shadow:inset 0 0 0 8px #17a86f}.cam[data-r=bad]{box-shadow:inset 0 0 0 8px #e2401d}.cam video{position:absolute;inset:0;width:100%;height:100%;max-height:none;border-radius:0;z-index:0}.cam::after{content:"";position:absolute;inset:0;box-shadow:inherit;pointer-events:none}
-.aim{position:relative;width:min(56vw,250px);aspect-ratio:1;border:3px solid #fff;border-radius:18px;box-shadow:0 0 0 999px #070b1888}.cmsg{position:absolute;color:#fff;text-align:center;font-weight:600;padding:0 24px}.cam.off .cmsg{position:static;padding:20px 24px}
-.torch{position:absolute;right:12px;bottom:12px}.torch[aria-pressed=true]{background:#ffd23f;color:#0f1526;border-color:#ffd23f}.zoomer{display:flex;gap:12px;align-items:center;padding:12px 16px 0;font-weight:600}.zoomer input{flex:1;accent-color:#1238d6;min-height:32px}
-#view{width:100%;height:100dvh;max-height:100dvh;border-radius:0;background:#070b18;color:#fff;overflow:hidden;margin:0;max-width:100%}#view[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
-#view p{font-size:14px;font-weight:600;overflow-wrap:anywhere}#view .bar{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px}#view .b{background:#1b2440;border-color:#3a4670;color:#fff}
-#vbox{overflow:auto;display:flex;touch-action:pan-x pan-y;overscroll-behavior:contain}#vimg{margin:auto;flex:none;max-width:none;display:block}
-.photo{border:1.5px dashed var(--line);border-radius:12px;padding:12px;display:grid;gap:8px}.photo input,.scanfile{position:absolute;opacity:0;width:1px;height:1px}
-.photo .ph{margin:0}video{width:100%;max-height:46dvh;border-radius:12px;background:#000;object-fit:cover}
-.sb .lrs{margin:8px 0}.samples{background:var(--soft);border-radius:12px;padding:12px;display:grid;gap:8px}
-#toast{position:fixed;inset:auto auto 78px 50%;width:max-content;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;font-weight:600;z-index:50;max-width:calc(100vw - 32px);margin:0;border:0}
-</style>
-<dialog id="sheet" aria-labelledby="sheetT"></dialog>
-<dialog id="scan" aria-labelledby="scanT"></dialog>
-<dialog id="view" aria-labelledby="vname"><div class="bar"><p id="vname"></p><button type="button" class="b" data-a="closeview">Close</button></div><div id="vbox" tabindex="0" aria-label="Photo, scroll to move"><img id="vimg" alt=""></div><div class="bar" style="justify-content:center"><button type="button" class="b" data-a="zout" aria-label="Zoom out">−</button><span id="vz" style="min-width:56px;text-align:center">100%</span><button type="button" class="b" data-a="zin" aria-label="Zoom in">+</button></div></dialog>
-<div id="toast" role="status" popover="manual"></div>
+<dialog id="sheet" class="sheet" aria-labelledby="sheetT"></dialog>
 
-<script src="parser.js"></script>
-<script src="app.js"></script>
-</body></html>
+<dialog id="scan" aria-labelledby="scanT">
+  <div class="cam" id="cam">
+    <video id="vid" playsinline muted></video>
+    <div class="aim" id="aim"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></div>
+    <div class="cmsg" id="cmsg"></div>
+    <header><button type="button" class="ib" data-a="closescan" aria-label="Close scanner"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button><h1 id="scanT"></h1><button type="button" class="ib" id="torch" data-a="torch" aria-label="Light" aria-pressed="false" hidden><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg></button></header>
+    <div class="zooms" id="zooms" role="group" aria-label="Zoom" hidden></div>
+  </div>
+  <div class="panel">
+    <div class="msg" id="smsg" role="status"></div>
+    <ul id="slots" tabindex="0" aria-label="Boxes for this order"></ul>
+    <p class="mut" id="hint"></p>
+    <details class="more" id="samplebox"><summary>Cannot scan? Other ways</summary><div class="ways">
+      <label class="b" for="sfile"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg>Take photo of label<input class="file" type="file" id="sfile" accept="image/*" capture="environment"></label>
+      <form id="typed" novalidate aria-label="Type the serial number"><div class="f"><label for="tsn">Type the serial number</label><input id="tsn" name="tsn" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" inputmode="numeric" enterkeyhint="done"></div><button class="b">Use</button></form>
+      <div class="demo"><p>No box with you? Use a sample box</p><div id="samples"></div></div></div></details>
+  </div>
+</dialog>
+
+<dialog id="view" aria-labelledby="vname">
+  <header><h1 id="vname"></h1><button type="button" class="ib" data-a="closeview" aria-label="Close photo"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></header>
+  <div id="vbox" tabindex="0" role="region" aria-label="Photo, scroll to move"><img id="vimg" alt=""></div>
+  <footer><button type="button" class="ib" data-a="zout" aria-label="Zoom out"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span id="vz">100%</span><button type="button" class="ib" data-a="zin" aria-label="Zoom in"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></footer>
+</dialog>
+
+<div role="region" aria-label="Messages"><div id="toast" popover="manual"><span id="toastT"></span><button type="button" id="toastB" data-a="toastgo" hidden></button><button type="button" class="ib" popovertarget="toast" popovertargetaction="hide" aria-label="Close message"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div><p class="vh" id="live" aria-live="polite"></p></div>
+<noscript><p class="nojs">This app needs JavaScript. Please turn it on in your browser.</p></noscript>
+</body>
+</html>
