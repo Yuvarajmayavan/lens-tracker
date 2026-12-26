@@ -1,7 +1,7 @@
 /* Lens tracking: the office data.
    This script belongs to one private Google Sheet. It answers the app on the staff phones and writes every order into the Sheet.
    There are no names and no keys in this file: they are in the Sheet and in its script settings. */
-var APP = 'https://yuvarajmayavan.github.io/lens-tracker/', VERSION = 3, DAY = 864e5, KEEP = 30;   // finished orders stay on the phones for this many days
+var APP = 'https://yuvarajmayavan.github.io/lens-tracker/', VERSION = 4, DAY = 864e5, KEEP = 30;   // finished orders stay on the phones for this many days
 
 /* The tabs of the Sheet. People may change Customers, Staff, Items and Boxes by hand. The app writes the others. */
 var TABS = {
@@ -295,6 +295,18 @@ function daily_(all, props) {
     if (has('at')) out.push({ to: o.owner, title: t + ': used or not used?', text: o.hospital, uid: o.uid }); if (has('used')) out.push({ to: 'office', title: t + ': bill the used lens', text: o.hospital, uid: o.uid });
   });
   return out;
+}
+/* A clock of the script (Triggers, every 10 minutes) runs this. About 1 hour before the deadline it tells the salesperson and the person whose turn it is, one time for each order. */
+function deadlines() {
+  var props = PropertiesService.getScriptProperties(), all = props.getProperties(), told = JSON.parse(all.DUE || '[]'), now = Date.now(), at = [], open = [], fresh = [], out = [];
+  rows_('Data', 8).forEach(function (r, i) { if (!r[5]) at.push(i + 2); }); if (!at.length) return;
+  docs_(at, { r: 'office' }).forEach(function (o) {
+    if (typeof o.due !== 'number' || o.due - now > 39e5) return; if (told.indexOf(o.uid) >= 0) { open.push(o.uid); return; }
+    var hand = o.ship && o.ship.method === 'hand', turn = { ordered: ['office', 'confirm the order'], hold: ['office', 'order is on hold'], confirmed: ['office', 'scan and bill'], invoiced: [o.pack, 'pack it'], packed: [o.deliv, 'dispatch it'], dispatched: [hand ? o.deliv : '', 'deliver it'] }[o.status]; if (!turn) return;
+    var min = Math.round((o.due - now) / 6e4), t = min <= 0 ? 'Time is over' : min >= 55 ? '1 hour left' : min + (min === 1 ? ' minute left' : ' minutes left'), say = function (to, what) { out.push({ to: to, title: t + ': ' + what, text: o.hospital + ', before ' + Utilities.formatDate(new Date(o.due), 'Asia/Kolkata', 'd MMM, h:mm a'), uid: o.uid }); };
+    if (turn[0]) say(turn[0], turn[1]); say(o.owner, 'not delivered yet'); fresh.push(o.uid);
+  });
+  tell_(out, '', all, props); var keep = JSON.stringify(open.concat(fresh).slice(-250)); if (keep !== (all.DUE || '[]')) props.setProperty('DUE', keep);
 }
 /* tell: [{to: a name or 'office', title, text, uid}] */
 function tell_(tell, from, all, props) {
