@@ -18,8 +18,9 @@ export const HOLD = ['Lens not available', 'Standby lens not available', 'Waitin
 export const REJECT = ['Customer not in list', 'Lens not available, no date', 'Wrong power or model', 'SRH number not valid', 'Payment pending', 'Duplicate order', 'Other'];
 export const STOP = ['Hospital cancelled', 'Wrong order', 'Wrong bill', 'Other'];
 export const METHODS = { hand: 'By hand', bus: 'By bus', courier: 'By courier' };
-/* Days. cons: a consignment must be finished this many days after dispatch. soon: warn when so many days are left. ask: from this day on it is a task for the salesperson. */
-export const LIMIT = { remind: 1, manager: 3, cons: 15, soon: 5, ask: 5 };
+/* Days. cons: a consignment must be finished this many days after dispatch. soon: warn when so many days are left. ask: from this day on it is a task for the salesperson.
+   keep: finished orders stay on the phones of the office for so long. Older ones are still in the Sheet, and the search finds them. */
+export const LIMIT = { remind: 1, manager: 3, cons: 15, soon: 5, ask: 5, keep: 30 };
 export const STEPS = [
   ['ordered', 'Ordered'], ['confirmed', 'Confirmed'], ['invoiced', 'Invoiced'],
   ['dispatched', 'Packed and dispatched'], ['delivered', 'Delivered'], ['closed', 'Closed'],
@@ -118,7 +119,7 @@ export function load() {
   let raw = null; try { raw = localStorage.getItem(KEY()); S = JSON.parse(raw); } catch { S = null; }
   if (!OFFICE) { readLenses(); setExtra([]); }
   if (!S || !Array.isArray(S.orders)) { S = null; saved = ''; if (OFFICE) { S = EMPTY(); save(); } else seed(); useLists(); return; }
-  saved = raw; if (!OFFICE) upgrade(); useLists(); checkMe();
+  saved = raw; if (OFFICE) S.orders = S.orders.filter((o) => S.q[o.uid] || !DONE.includes(o.status) || o.events.at(-1).t > now() - LIMIT.keep * DAY); else upgrade(); useLists(); checkMe();
 }
 /* The office Sheet was started new: nothing of the old orders may stay on this phone */
 export const wipe = () => { const { me: who, camOk, zoom, recent } = S; S = { ...EMPTY(), me: who, camOk, zoom, recent }; };

@@ -4,7 +4,7 @@ import { $, S, OFFICE, DAY, esc, plural, alarm } from './core.js';
 export const PHOTO = { side: 1600, quality: .75 };
 let dbP = null; const urls = new Map();
 const idb = () => dbP ||= new Promise((ok, no) => {
-  const q = indexedDB.open('lenstrack-photos', 1);
+  const q = indexedDB.open(OFFICE ? 'lenstrack-office' : 'lenstrack-photos', 1);   // the demo must never delete a photo of the office
   q.onupgradeneeded = () => q.result.createObjectStore('p');
   q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); q.onblocked = () => no(new Error('blocked'));
 }).catch((e) => { dbP = null; throw e; });
@@ -41,12 +41,13 @@ export const fillPhotos = (root) => root.querySelectorAll('img[data-ref]').forEa
   let u = ''; try { u = await photoUrl(i.dataset.ref); } catch { /* shown as missing below */ }
   if (u) i.src = u; else i.closest('button')?.replaceWith(Object.assign(document.createElement('span'), { className: 'sm mut', textContent: noPhoto() }));
 });
-const refs = () => { const s = new Set((S.up || []).map((u) => u.id)); S.orders.forEach((o) => { o.events.forEach((e) => s.add(e.photo)); o.lenses.forEach((l) => s.add(l.photo)); }); return s; };
-/* Removes pictures that belong to no order, such as from a form that was closed. Waits a day so an open form is safe. */
+const refs = () => { const s = new Set(); S.orders.forEach((o) => { o.events.forEach((e) => s.add(e.photo)); o.lenses.forEach((l) => s.add(l.photo)); }); return s; };
+/* Removes pictures that belong to no order, such as from a form that was closed. Waits a day so an open form is safe.
+   In the office app every photo is also in the Drive folder, so after a week only the ones that are not sent yet stay here. */
 export async function tidyPhotos(all) {
   try {
-    const keep = all ? new Set() : refs(), ids = await tx('readonly', (o) => o.getAllKeys());
-    const old = ids.filter((i) => !keep.has(i) && (all || Date.now() - +i.slice(2).split('-')[0] > DAY));
+    const keep = all ? new Set() : OFFICE ? new Set(S.up.map((u) => u.id)) : refs(), age = OFFICE ? 7 * DAY : DAY, ids = await tx('readonly', (o) => o.getAllKeys());
+    const old = ids.filter((i) => !keep.has(i) && (all || Date.now() - +i.slice(2).split('-')[0] > age));
     if (old.length) await tx('readwrite', (o) => { old.forEach((i) => o.delete(i)); });
   } catch { /* no photo store here */ }
 }

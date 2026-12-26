@@ -1,5 +1,5 @@
 /* Starts the app: taps, typing, the back button, saving between windows, the office connection and updates. */
-import { $, S, KEY, DAY, OFFICE, setOffice, find, role, run, canUnconfirm, save, load, refresh, seed, watchAlarm, alarm } from './core.js';
+import { $, S, KEY, DAY, OFFICE, setOffice, find, role, run, canUnconfirm, save, load, refresh, seed, wipe, watchAlarm, alarm } from './core.js';
 import { keepPhoto, resize, tidyPhotos, openPhoto, noPhoto, zoomBy, startViewer, PHOTO } from './photos.js';
 import { warmUp, startCam, zoomCam, flipTorch, closeCam, closeScan, resumeCam, typed, gotCode, answer, photoCode } from './scan.js';
 import { LKEY, readLenses } from './items.js';
@@ -55,10 +55,12 @@ function enter(who) {
   vt('in', () => { render(); scrollTo(0, 0); $('head').focus({ preventScroll: true }); });
   if (OFFICE) sync(); if (role() !== 'sales') later(warmUp); shortcut();
 }
+/* Orders, customers and photos do not stay on a phone that is logged out. They come back with the next login. */
+const leavePhone = () => { if (!OFFICE || unsent()) return; wipe(); S.recent = {}; tidyPhotos(true); };
 async function logout() {
   if (OFFICE) {
     if (unsent()) { await sync(); if (unsent()) return toast('Some steps are not sent yet. Connect to the internet, then log out', { label: 'OK', stay: true }); }
-    ask({ a: 'bye' }).catch(() => {}); alertsGone(); saveLink({ ...link, t: '' });
+    ask({ a: 'bye' }).catch(() => {}); alertsGone(); saveLink({ ...link, t: '' }); leavePhone();
   }
   L.role = role(); L.name = L.pin = L.one = ''; S.me = null; save(); touched(false); $('sheet').close(); hideToast();
   if (history.state?.tab) history.back(); vt('in', () => { render(); scrollTo(0, 0); }); if (OFFICE) loadNames();
@@ -104,7 +106,7 @@ const on = {
   closeview: () => $('view').close(), zin: () => zoomBy(1.5), zout: () => zoomBy(1 / 1.5),
   /* messages, app and demo */
   toastgo: runToast, install: () => install(), update: () => update(),
-  alertson: async (id, b) => { b.disabled = true; const r = await alertsOn(); done({ on: 'Alerts are on. New work shows on this phone', blocked: 'The phone blocks alerts. Allow notifications for this app in its settings', later: 'Alerts are still off', error: 'Alerts could not be turned on. Check the internet, then try again' }[r]); },
+  alertson: async (id, b) => { b.disabled = true; (b.querySelector('small') || b.lastChild).textContent = 'Turning on…'; const r = await alertsOn(); done({ on: 'Alerts are on. New work shows on this phone', blocked: 'The phone blocks alerts. Allow notifications for this app in its settings', later: 'Alerts are still off', error: 'Alerts could not be turned on. Check the internet, then try again' }[r]); },
   alertslater: () => { saveLink({ ...link, later: 1 }); vt('list', render); toast('You can turn on alerts later. Tap your name at the top'); }, alertsoff: async () => { await alertsOff(); finish('Alerts are off'); },
   skip: () => { S.skew += DAY; save(); sh.meSheet(); }, reset: sh.resetSheet, resetyes: () => { seed(); tidyPhotos(true); finish('The sample orders are back'); },
 };
@@ -177,7 +179,7 @@ let wasOff = net.off;
 const netNow = () => { drawNet(); if (net.off === wasOff) return; wasOff = net.off; const s = $('placed'); if (s && $('sheet').open && !find(s.dataset.id)?.id) sh.placed(s.dataset.id); };
 watchNet({
   onNet: netNow, onNews: news, onProblem: (t) => { toast(t, { label: 'OK', stay: true }); },
-  onOut: () => { alertsGone(); S.me = null; L.name = L.pin = L.one = ''; save(); if ($('sheet').open) { touched(false); $('sheet').close(); } render(); loadNames(); toast('Please log in again', { label: 'OK', stay: true }); },
+  onOut: () => { alertsGone(); leavePhone(); S.me = null; L.name = L.pin = L.one = ''; save(); if ($('sheet').open) { touched(false); $('sheet').close(); } render(); loadNames(); toast('Please log in again', { label: 'OK', stay: true }); },
 });
 
 /* ---------- Installed app: works without internet and updates itself ---------- */

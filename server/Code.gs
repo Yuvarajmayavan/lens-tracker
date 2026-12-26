@@ -1,7 +1,7 @@
 /* Lens tracking: the office data.
    This script belongs to one private Google Sheet. It answers the app on the staff phones and writes every order into the Sheet.
    There are no names and no keys in this file: they are in the Sheet and in its script settings. */
-var APP = 'https://yuvarajmayavan.github.io/lens-tracker/', VERSION = 2, DAY = 864e5, KEEP = 120;   // finished orders stay on the phones for this many days
+var APP = 'https://yuvarajmayavan.github.io/lens-tracker/', VERSION = 2, DAY = 864e5, KEEP = 30;   // finished orders stay on the phones for this many days
 
 /* The tabs of the Sheet. People may change Customers, Staff, Items and Boxes by hand. The app writes the others. */
 var TABS = {
