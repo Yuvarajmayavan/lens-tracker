@@ -217,7 +217,7 @@ function twice_(doc, c, at) {
 /* One line that people can read. The phone sends the words, the times come from the history. */
 function row_(o, w) {
   var time = function (k) { for (var i = o.events.length - 1; i >= 0; i--) if (o.events[i].k === k) return new Date(o.events[i].t); return ''; }, sent = time('dispatched');
-  var own = o.lenses.filter(function (l) { return l.price != null; }).map(function (l) { return l.price; }).filter(function (p, i, a) { return a.indexOf(p) === i; });
+  var own = o.lenses.filter(function (l) { return l.price != null; }).map(function (l) { return l.price + (l.gst ? ' with GST' : ' without GST'); }).filter(function (p, i, a) { return a.indexOf(p) === i; });
   return [o.id, time('ordered'), text_(w.type), text_(o.owner), text_(o.cust && o.cust.name || o.hospital), text_(o.cust && o.cust.city), text_(w.items), o.type === 'sample' ? 'Sample' : own.length ? 'Custom: ' + own.join(', ') : 'Default', text_(o.srh), text_(w.status), text_(w.wait),
     text_(bills_(o).join(', ')), text_(o.pack), text_(o.deliv), text_(w.sent), text_(w.ref), sent, time('delivered'), sent && o.type === 'consignment' ? new Date(+sent + 15 * DAY) : '', o.status === 'closed' ? time('closed') : '', new Date(o.events[o.events.length - 1].t)];
 }

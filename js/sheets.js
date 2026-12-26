@@ -24,6 +24,7 @@ function orderForm(o, s) {
 }
 /* Does a step, saves it, closes the sheet and says what happened */
 const step = (o, a, x, text) => { const why = run(o, a, x); save(); finish(why || (typeof text === 'function' ? text(o) : text)); };
+const GST = [['without', 'Without GST'], ['with', 'With GST']], low = (t) => t[0].toLowerCase() + t.slice(1);
 const go = (t, c = 'p') => `<button class="b w big ${c}">${t}</button>`;
 const code = 'autocapitalize="characters" autocorrect="off" spellcheck="false" required';
 
@@ -95,37 +96,48 @@ const num = (v) => (v < 0 ? '\u2212' : '') + Math.abs(v).toFixed(1), range = (a,
 const POWERS = (x) => (x.to <= 10 ? [['\u22120.5 to \u221210', range(-10, -.5).reverse()], ['\u221210.5 to \u221225', range(x.from, -10.5).reverse()], ['0 and plus', range(0, x.to)]] : [['Most used', range(18, 25.5)], ['Lower', range(0, 17.5)], ['Higher', range(26, x.to)], ['Minus', range(x.from, -.5).reverse()]]).filter((g) => g[1].length);
 const GRID = globalThis.CSS?.supports('appearance', 'base-select');   // else the phone shows its own list
 const powerPick = (id, v, first, x, more = '') => `<select id="${id}" name="${id}" class="power${first === 'Select' ? '' : ' any'}" ${more}><option value="">${first}</option>${POWERS(x).map(([t, l]) => `<optgroup label="${t}">${GRID ? `<legend>${t}</legend>` : ''}${opts(l, v)}</optgroup>`).join('')}</select>`;
-const cylPick = (id, v, first, x, more = '', codes) => `<select id="${id}" name="${id}" ${more}><option value="">${first}</option>${opts((x.cyl || []).map((c) => [c, cy(c) + (codes && x.coded ? ', ' + x.no({ cyl: c }) : '')]), v)}</select>`;
+/* HFYD-05 – 1.0D: the model number and its cylinder in one line, where the maker has a number for each cylinder */
+const cylPick = (id, v, first, x, more = '') => `<select id="${id}" name="${id}" ${more}><option value="">${first}</option>${opts((x.cyl || []).map((c) => [c, (x.coded ? x.no({ cyl: c }) + ' \u2013 ' : '') + cy(c)]), v)}</select>`;
 let D = null;                                   // the order being written, also saved as a draft
 export const draft = () => D;
-const line = () => ({ i: '', power: '', cyl: '', size: '', axis: '', qty: 1, price: '' });
-const blank = () => ({ type: 'commercial', srh: '', cust: null, isNew: false, nn: '', nc: '', items: [line()], standby: true, sp: '', sc: '', price: 'default', note: '', by: me() });
-export function newOrder() { D = S.draft?.by === me() && S.draft.items?.every((i) => 'i' in i) ? S.draft : blank(); orderSheet(); }
+const line = () => ({ i: '', power: '', cyl: '', size: '', axis: '', qty: 1, price: '', sb: 1, sp: '', sc: '' });   // sb: standby lenses for this lens, sp and sc: their power and cylinder when they differ
+const blank = () => ({ type: 'commercial', srh: '', cust: null, isNew: false, nn: '', nc: '', items: [line()], price: 'default', gst: false, note: '', by: me() });
+export function newOrder() { D = S.draft?.by === me() && S.draft.items?.every((i) => 'i' in i) ? { ...S.draft, items: S.draft.items.map((i) => ({ ...line(), ...i })) } : blank(); orderSheet(); }
 export function orderAgain(id) {
-  const o = find(id), m = new Map(); o.lenses.filter((l) => l.kind === 'order').forEach((l) => { const k = full(l) + l.price; m.has(k) ? m.get(k).qty++ : m.set(k, { ...line(), i: l.i, power: l.power ?? '', cyl: l.cyl || '', size: l.size || '', axis: l.axis || '', qty: l.n || 1, price: l.price ?? '' }); });
-  const s = o.lenses.find((l) => l.kind === 'standby'), own = [...m.values()].some((i) => i.price !== '');
-  D = { ...blank(), type: o.type, srh: o.srh, cust: o.isNew ? null : o.cust, isNew: o.isNew, nn: o.isNew ? o.cust.name : '', nc: o.isNew ? o.cust.city : '', items: [...m.values()], price: own ? 'custom' : 'default', standby: !!s, sp: s ? s.power : '', sc: s?.cyl || '', note: o.note, from: o.uid }; orderSheet();
+  const o = find(id), m = new Map(); o.lenses.filter((l) => l.kind === 'order').forEach((l) => { const k = full(l) + l.price; m.has(k) ? m.get(k).qty++ : m.set(k, { ...line(), sb: 0, i: l.i, power: l.power ?? '', cyl: l.cyl || '', size: l.size || '', axis: l.axis || '', qty: l.n || 1, price: l.price ?? '' }); });
+  const all = [...m.values()], own = all.some((i) => i.price !== '');
+  o.lenses.filter((l) => l.kind === 'standby').forEach((l) => { const same = all.filter((i) => i.i === l.i && i.sb < i.qty), i = same.find((x) => x.power === l.power && (+x.cyl || 0) === (l.cyl || 0)) || same[0]; if (!i) return; i.sb++; if (l.power !== i.power) i.sp = l.power; if ((l.cyl || 0) !== (+i.cyl || 0)) i.sc = l.cyl; });
+  D = { ...blank(), type: o.type, srh: o.srh, cust: o.isNew ? null : o.cust, isNew: o.isNew, nn: o.isNew ? o.cust.name : '', nc: o.isNew ? o.cust.city : '', items: all, price: own ? 'custom' : 'default', gst: o.lenses.some((l) => l.gst), note: o.note, from: o.uid }; orderSheet();
 }
 const itemText = (x) => x.kind === 'ovd' || x.sizes ? [x.name, x.small] : [x.id, x.name];
+const stepper = (id, v, min, max, d, i, k) => `<div class="step"><button type="button" data-a="less" data-id="${i}" data-k="${k}" aria-label="One less">${icon('minus')}</button><input id="${id}" name="${id}" ${d} type="number" inputmode="numeric" min="${min}" max="${max}" value="${esc(v)}" required><button type="button" data-a="more" data-id="${i}" data-k="${k}" aria-label="One more">${icon('plus')}</button></div>`;
 const lineRow = (it, i) => {
-  const x = item(it.i), on = !!it.i, iol = on && x.kind !== 'ovd', d = (k) => `data-line="${i}" data-k="${k}"`, [a, b] = on ? itemText(x) : ['', ''];
-  return `<div class="line" role="group" aria-label="Item ${i + 1}">${pickField('m' + i, 'Lens or OVD', a, b, 'pickitem', i)}
-  ${iol && x.sizes ? field('z' + i, 'Size', `<select id="z${i}" name="z${i}" ${d('size')} required><option value="">Select</option>${opts(x.sizes, it.size)}</select>`) : ''}${iol ? field('p' + i, 'Power', powerPick('p' + i, it.power, 'Select', x, d('power') + ' required')) : ''}
-  ${iol && x.cyl ? field('c' + i, 'Cylinder', cylPick('c' + i, it.cyl, 'Select', x, d('cyl') + ' required')) : ''}${iol && x.axis ? field('a' + i, 'Axis', `<select id="a${i}" name="a${i}" ${d('axis')}><option value="">Not given</option>${opts(x.axis, it.axis)}</select>`, { opt: true }) : ''}
-  ${field('q' + i, 'Quantity', `<div class="step"><button type="button" data-a="less" data-id="${i}" aria-label="One less">${icon('minus')}</button><input id="q${i}" name="q${i}" ${d('qty')} type="number" inputmode="numeric" min="1" max="${iol || !on ? 50 : 999}" value="${esc(it.qty)}" required><button type="button" data-a="more" data-id="${i}" aria-label="One more">${icon('plus')}</button></div>`)}
-  ${field('r' + i, 'Price for 1 piece', `<span class="rs">${input('r' + i, it.price, `${d('price')} inputmode="decimal"`)}</span>`, { hint: 'Without GST. Empty means default price.', hide: true })}${D.items.length > 1 ? `<button type="button" class="ib x" data-a="delline" data-id="${i}" aria-label="Remove item ${i + 1}">${icon('x')}</button>` : ''}</div>`;
+  const x = item(it.i), on = !!it.i, iol = on && x.kind !== 'ovd', d = (k) => `data-line="${i}" data-k="${k}"`, [a, b] = on ? itemText(x) : ['', ''], cyl = x.cyl ? field('c' + i, 'Cylinder', cylPick('c' + i, it.cyl, 'Select', x, d('cyl') + ' required')) : '';
+  return `<div class="line${x.coded ? ' coded' : ''}" role="group" aria-label="Item ${i + 1}">${pickField('m' + i, 'Lens or OVD', a, b, 'pickitem', i)}
+  ${iol && x.sizes ? field('z' + i, 'Size', `<select id="z${i}" name="z${i}" ${d('size')} required><option value="">Select</option>${opts(x.sizes, it.size)}</select>`) : ''}${iol && x.coded ? cyl : ''}${iol ? field('p' + i, 'Power', powerPick('p' + i, it.power, 'Select', x, d('power') + ' required')) : ''}
+  ${iol && x.cyl && !x.coded ? cyl : ''}${iol && x.axis ? field('a' + i, 'Axis', `<select id="a${i}" name="a${i}" ${d('axis')}><option value="">Not given</option>${opts(x.axis, it.axis)}</select>`, { opt: true }) : ''}
+  ${field('q' + i, 'Quantity', stepper('q' + i, it.qty, 1, iol || !on ? 50 : 999, d('qty'), i, 'qty'))}
+  ${iol ? field('s' + i, 'Standby', stepper('s' + i, it.sb, 0, 50, d('sb'), i, 'sb')) + field('sp' + i, 'Standby power', powerPick('sp' + i, it.sp, 'Same as lens', x, d('sp'))) + (x.cyl ? field('sc' + i, 'Standby cylinder', cylPick('sc' + i, it.sc, 'Same as lens', x, d('sc'))) : '') : ''}${D.items.length > 1 ? `<button type="button" class="ib x" data-a="delline" data-id="${i}" aria-label="Remove item ${i + 1}">${icon('x')}</button>` : ''}</div>`;
 };
-export const drawLines = () => { $('lines').innerHTML = D.items.map(lineRow).join(''); notWrong($('lines')); fitOrder(); };
-const mainLens = () => D.items.find((i) => i.i && !isOvd(i));
+/* The amounts stand together under the price choice, one for each item */
+export const drawLines = () => {
+  $('lines').innerHTML = D.items.map(lineRow).join(''); $('prices').innerHTML = D.items.map((it, i) => field('r' + i, 'Price for 1 piece', `<span class="rs">${input('r' + i, it.price, `data-line="${i}" data-k="price" inputmode="decimal"`)}</span>`)).join('');
+  notWrong($('lines')); notWrong($('prices')); fitOrder();
+};
+const isLens = (i) => i.i && !isOvd(i);
 /* Shows only the fields this order needs, and the total */
 export function fitOrder() {
-  const cons = D.type === 'consignment', m = mainLens(), lenses = D.items.filter((i) => i.i && !isOvd(i)).reduce((a, i) => a + (+i.qty || 0), 0), ovds = D.items.filter((i) => i.i && isOvd(i)).reduce((a, i) => a + (+i.qty || 0), 0), own = D.type === 'commercial' && D.price === 'custom';
-  $('srhF').hidden = D.type !== 'sample'; $('nnF').hidden = $('ncF').hidden = !D.isNew; $('stbyF').hidden = cons || !m; $('consT').hidden = !cons; $('spF').hidden = !D.standby; $('priceF').hidden = D.type !== 'commercial';
-  D.items.forEach((it, i) => { $('r' + i + 'F').hidden = !own; if (item(it.i).coded) $('m' + i).querySelector('b').textContent = modelNo({ i: it.i, cyl: +it.cyl }); });   // HFYD becomes HFYD-10 with the cylinder $('scF').hidden = !D.standby || !item(m?.i).cyl;
-  $('sum').textContent = and([lenses && plural(lenses, 'lens'), ovds && plural(ovds, 'OVD piece'), m && D.standby && !cons && '1 standby'].filter(Boolean)); S.draft = D; save();
+  const cons = D.type === 'consignment', sby = cons ? 0 : D.items.filter(isLens).reduce((a, i) => a + (+i.sb || 0), 0), lenses = D.items.filter(isLens).reduce((a, i) => a + (+i.qty || 0), 0), ovds = D.items.filter((i) => i.i && isOvd(i)).reduce((a, i) => a + (+i.qty || 0), 0), own = D.type === 'commercial' && D.price === 'custom';
+  $('srhF').hidden = D.type !== 'sample'; $('nnF').hidden = $('ncF').hidden = !D.isNew; $('consT').hidden = !cons; $('priceF').hidden = D.type !== 'commercial';
+  $('customF').hidden = !own;
+  D.items.forEach((it, i) => {
+    const x = item(it.i), name = it.i ? x.kind === 'ovd' ? x.name : short({ i: it.i, cyl: +it.cyl || null, size: it.size, power: it.power === '' ? null : +it.power }) : 'Item ' + (i + 1);
+    if (x.coded) $('m' + i).querySelector('b').textContent = modelNo({ i: it.i, cyl: +it.cyl });   // HFYD becomes HFYD-10 with the cylinder
+    $('r' + i + 'F').querySelector('label').textContent = name + ', price for 1';
+    if (!isLens(it)) return; $('s' + i + 'F').hidden = cons; $('sp' + i + 'F').hidden = cons || !(+it.sb > 0); if (x.cyl) $('sc' + i + 'F').hidden = cons || !(+it.sb > 0);
+  });
+  $('sum').textContent = and([lenses && plural(lenses, 'lens'), ovds && plural(ovds, 'OVD piece'), sby && sby + ' standby'].filter(Boolean)); S.draft = D; save();
 }
-/* The standby fields follow the first lens */
-const drawStandby = () => { const x = item(mainLens()?.i); $('spF').outerHTML = field('sp', 'Standby power', powerPick('sp', D.sp, 'Same as first lens', x)); $('scF').outerHTML = field('sc', 'Standby cylinder', cylPick('sc', D.sc, 'Same as first lens', x)); };
 function orderSheet() {
   const c = D.isNew ? ['New customer', ''] : D.cust ? [D.cust.name, [D.cust.city, D.cust.code].filter(Boolean).join(', ')] : ['', ''];
   sheet({
@@ -135,14 +147,14 @@ function orderSheet() {
       ${pickField('hos', 'Hospital or doctor', c[0], c[1], 'pickhos')}
       ${field('nn', 'Name of the new customer', input('nn', D.nn, 'required autocapitalize="words"'))}${field('nc', 'City', input('nc', D.nc, 'required autocapitalize="words"'))}
       <div><div class="lines" id="lines"></div><button type="button" class="lnk" data-a="addline">${icon('plus')}Add another item</button></div>
-      <div class="group2" id="stbyF"><label class="switch" for="stby">Send 1 standby lens<input type="checkbox" role="switch" id="stby" name="stby"${D.standby ? ' checked' : ''}></label><div id="spF"></div><div id="scF"></div></div>
-      <div id="priceF">${seg('oprice', 'Price', [['default', 'Default price'], ['custom', 'Custom price']], D.price)}</div>
+      <div class="group3" id="priceF">${seg('oprice', 'Price', [['default', 'Default price'], ['custom', 'Custom price']], D.price)}
+        <div class="group2" id="customF" hidden>${seg('ogst', 'The amount is', GST, D.gst ? 'with' : 'without')}<div class="sb2" id="prices"></div><p class="mut sm">Empty means default price.</p></div></div>
       <p class="mut sm" id="consT">Finish a consignment in ${LIMIT.cons} days from dispatch: bill every used lens and send back every unused lens.</p>
       ${field('note', 'Note for office', input('note', D.note), { opt: true })}`,
     foot: `<p class="sum" id="sum" aria-live="polite"></p>${go('Place order')}`,
     submit: placeOrder,
   });
-  drawStandby(); drawLines();
+  drawLines();
 }
 const keyOf = (c) => c.name + '|' + c.city, lately = (k, l) => (S.recent?.[k] || []).map((x) => l.find((y) => y.id === x)).filter(Boolean);
 export function pickHospital() {
@@ -162,17 +174,17 @@ function chooseItem(done, ovds = true) {
 }
 export const pickItem = (i) => chooseItem((id, typed) => {
   const it = D.items[i], was = item(it.i), x = item(id), f = findItem(typed), same = f?.i === id ? f : {}; Object.assign(it, { i: id, cyl: same.cyl || (x.cyl?.includes(+it.cyl) ? it.cyl : ''), size: same.size || '', axis: '', power: x.kind !== 'ovd' && +it.power >= x.from && +it.power <= x.to ? it.power : '' });
-  if (mainLens() === it && was.id !== id) { D.sp = D.sc = ''; } drawStandby(); drawLines(); $('p' + i)?.focus({ preventScroll: true });
+  if (was.id !== id) it.sp = it.sc = ''; drawLines(); (x.coded && !it.cyl ? $('c' + i) : $('p' + i))?.focus({ preventScroll: true });
 }, D.type !== 'consignment');
 const money = (v) => { const n = +String(v).replace(/[,\s₹]/g, ''); return Number.isFinite(n) && n > 0 && n < 1e6 ? Math.round(n * 100) / 100 : NaN; };
 function placeOrder() {
-  const srh = D.srh.trim().toUpperCase(), cons = D.type === 'consignment', m = mainLens(), own = D.type === 'commercial' && D.price === 'custom', nn = D.nn.trim().replace(/\s+/g, ' '), nc = D.nc.trim().replace(/\s+/g, ' ');
+  const srh = D.srh.trim().toUpperCase(), cons = D.type === 'consignment', own = D.type === 'commercial' && D.price === 'custom', nn = D.nn.trim().replace(/\s+/g, ' '), nc = D.nc.trim().replace(/\s+/g, ' ');
   if (!check(['srh', D.type !== 'sample' || srh.length >= 3, 'Enter the SRH number.'], ['hos', !!D.cust || D.isNew, 'Select the hospital.'], ['nn', !D.isNew || nn, 'Enter the name.'], ['nc', !D.isNew || nc, 'Enter the city.'],
-    ...D.items.flatMap((i, n) => { const x = item(i.i), iol = i.i && x.kind !== 'ovd', max = iol ? 50 : 999; return [['m' + n, !!i.i, 'Select the lens or OVD.'], ['m' + n, !cons || iol, 'A consignment is only for lenses.'], ...(iol ? [['p' + n, i.power !== '', 'Select the power.']] : []), ...(iol && x.cyl ? [['c' + n, !!i.cyl, 'Select the cylinder.']] : []), ...(iol && x.sizes ? [['z' + n, !!i.size, 'Select the size.']] : []), ['q' + n, Number.isInteger(+i.qty) && +i.qty >= 1 && +i.qty <= max, `Enter 1 to ${max}.`], ['r' + n, !own || i.price === '' || money(i.price) > 0, 'Enter the price as a number.']]; }))) return;
+    ...D.items.flatMap((i, n) => { const x = item(i.i), iol = i.i && x.kind !== 'ovd', max = iol ? 50 : 999; return [['m' + n, !!i.i, 'Select the lens or OVD.'], ['m' + n, !cons || iol, 'A consignment is only for lenses.'], ...(iol ? [['p' + n, i.power !== '', 'Select the power.']] : []), ...(iol && x.cyl ? [['c' + n, !!i.cyl, 'Select the cylinder.']] : []), ...(iol && x.sizes ? [['z' + n, !!i.size, 'Select the size.']] : []), ['q' + n, Number.isInteger(+i.qty) && +i.qty >= 1 && +i.qty <= max, `Enter 1 to ${max}.`], ...(iol && !cons ? [['s' + n, i.sb !== '' && Number.isInteger(+i.sb) && +i.sb >= 0 && +i.sb <= +i.qty, `Enter 0 to ${+i.qty || 1}.`]] : []), ['r' + n, !own || i.price === '' || money(i.price) > 0, 'Enter the price as a number.']]; }))) return;
   if (own && D.items.every((i) => i.price === '')) return check(['r0', false, 'Enter the custom price, or choose Default price.']);
-  const total = D.items.reduce((a, i) => a + (isOvd(i) ? 1 : +i.qty), 0); if (total > 59) return check(['q0', false, 'One order can have up to 59 lenses. Make two orders.']);
-  const o = create({ type: D.type, srh, cust: D.isNew ? { name: nn, city: nc } : D.cust, isNew: D.isNew, note: D.note.trim(), standby: !!m && !cons && D.standby, standbyPower: D.sp === '' ? undefined : +D.sp, standbyCyl: item(m?.i).cyl && D.sc ? +D.sc : undefined,
-    items: D.items.map((i) => ({ i: i.i, qty: +i.qty, power: isOvd(i) ? null : +i.power, cyl: item(i.i).cyl ? +i.cyl : null, size: i.size, axis: i.axis, price: own && i.price !== '' ? money(i.price) : null })) });
+  const total = D.items.reduce((a, i) => a + (isOvd(i) ? 1 : +i.qty + (cons ? 0 : +i.sb)), 0); if (total > 60) return check(['q0', false, 'One order can have up to 60 boxes, with standby. Make two orders.']);
+  const o = create({ type: D.type, srh, cust: D.isNew ? { name: nn, city: nc } : D.cust, isNew: D.isNew, note: D.note.trim(), gst: D.gst,
+    items: D.items.map((i) => ({ i: i.i, qty: +i.qty, power: isOvd(i) ? null : +i.power, cyl: item(i.i).cyl ? +i.cyl : null, size: i.size, axis: i.axis, price: own && i.price !== '' ? money(i.price) : null, sb: cons || isOvd(i) ? 0 : +i.sb, sp: i.sp === '' ? null : +i.sp, sc: item(i.i).cyl && i.sc ? +i.sc : null })) });
   const f = D.from && find(D.from); if (f && f.status === 'rejected') run(f, 'seen');
   const put = (k, ids) => { S.recent = { ...S.recent, [k]: [...new Set([...ids, ...(S.recent?.[k] || [])])].slice(0, 6) }; }; if (!o.isNew) put('cust', [keyOf(o.cust)]); put('item', D.items.map((i) => i.i));
   S.draft = D = null; save(); placed(o.uid);
@@ -220,12 +232,12 @@ const NEAR = { HFYD: 'HFY', PLHFD6T: 'HFY', HFD6T: 'PLHFD6T', HFY: 'HFYD', ASHFY
 export function billSheet(id) {
   const o = find(id), left = o.lenses.filter((l) => !l.sn && !isOvd(l)).length, count = o.lenses.filter((l) => isOvd(l) && !l.ok).length;
   const rows = `<ul class="slots">${o.lenses.map((l, k) => slot(l, ready(l), isOvd(l) ? btn('count', l.ok ? 'Undo' : 'Counted', o.uid + '/' + k, l.ok ? '' : 'go', '', item(l.i).name) : l.sn ? btn('unscan', 'Undo', o.uid + '/' + l.sn, '', '', 'serial ' + l.sn) : '')).join('')}</ul>`, own = o.lenses.filter((l) => l.price != null);
-  const price = o.type !== 'commercial' ? '' : own.length ? `<div class="info a">${own.filter((l, i, a) => a.findIndex((x) => full(x) === full(l) && x.price === l.price) === i).map((l) => `<p><b>${esc(short(l))}</b>: ${priceText(l).toLowerCase()} for 1, without GST</p>`).join('')}</div>` : '';
+  const price = o.type !== 'commercial' ? '' : own.length ? `<div class="info a">${own.filter((l, i, a) => a.findIndex((x) => full(x) === full(l) && x.price === l.price) === i).map((l) => `<p><b>${esc(short(l))}</b>: ${low(priceText(l))}, for 1</p>`).join('')}</div>` : '';
   if (left) return sheet({ title: 'Scan and bill', sub: head(o), body: `${rows}<p class="mut sm">Scan all boxes first. Then make the ${docKind(o).toLowerCase()} for the same serial numbers.</p>`, foot: btn('scanbill', `Scan box, ${left} left`, o.uid, 'p w big', 'scan') });
   if (count) return sheet({ title: 'Scan and bill', sub: head(o), body: `${rows}<p class="mut sm">Count the OVD pieces, then tap Counted.</p>` });
   orderForm(o, {
     title: 'Scan and bill',
-    body: `${rows}${price}${field('dno', docKind(o) + ' number', input('dno', '', code), o.lenses.some((l) => l.kind === 'standby') ? { hint: 'Do not bill the standby lens now. It is billed only if the hospital uses it.' } : isCons(o) ? { hint: 'No invoice now. Each used lens is billed later.' } : {})}${people('pk', 'Who packs?')}${people('dl', 'Who delivers?', '', true)}`,
+    body: `${rows}${price}${field('dno', docKind(o) + ' number', input('dno', '', code), o.lenses.some((l) => l.kind === 'standby') ? { hint: 'Do not bill a standby lens now. It is billed only if the hospital uses it.' } : isCons(o) ? { hint: 'No invoice now. Each used lens is billed later.' } : {})}${people('pk', 'Who packs?')}${people('dl', 'Who delivers?', '', true)}`,
     foot: go('Save and send to delivery'),
     submit: (c) => {
       const nr = val('dno').toUpperCase(), p = radio('pk'), used = nr && billUsed(nr, c); if (!check(['dno', !!nr, `Enter the ${docKind(c).toLowerCase()} number.`], ['dno', !used, used], ['pk', !!p, 'Choose who packs this order.'])) return;
@@ -260,7 +272,7 @@ export function askLens(o, what, p, pic) {
 function drawAsk() {
   const { isNew, p, list, a } = asked, x = item(a.i), on = !!a.i, d = $('ask');
   const body = isNew ? `<p>Read it from the box, not from the order. The app asks only once for each product number.</p>${pickField('am', 'Model number', ...(on ? itemText(x) : ['', '']), 'askitem')}
-      ${on ? `<div class="two">${x.sizes ? field('as', 'Size', `<select id="as" name="as" required><option value="">Select</option>${opts(x.sizes, a.size)}</select>`) : ''}${field('ap', 'Power', powerPick('ap', a.power, 'Select', x, 'required'))}${x.cyl ? field('ac', 'Cylinder', cylPick('ac', a.cyl, 'Select', x, 'required', true)) : ''}${x.axis ? field('aa', 'Axis', `<select id="aa" name="aa"><option value="">Not on the box</option>${opts(x.axis, a.axis)}</select>`) : ''}</div>` : ''}`
+      ${on ? `<div class="two">${x.sizes ? field('as', 'Size', `<select id="as" name="as" required><option value="">Select</option>${opts(x.sizes, a.size)}</select>`) : ''}${field('ap', 'Power', powerPick('ap', a.power, 'Select', x, 'required'))}${x.cyl ? field('ac', 'Cylinder', cylPick('ac', a.cyl, 'Select', x, 'required')) : ''}${x.axis ? field('aa', 'Axis', `<select id="aa" name="aa"><option value="">Not on the box</option>${opts(x.axis, a.axis)}</select>`) : ''}</div>` : ''}`
     : `<fieldset class="pick" id="ab"><legend>What does the front of the box say?</legend>${list.map((l, i) => `<label><input type="radio" name="ab" value="${i}">${lensLine({ ...l, kind: 'order' })}</label>`).join('')}<label><input type="radio" name="ab" value="no"><span>Something else</span></label>${errP('ab')}</fieldset>
       ${p.expiry ? '' : field('ae', 'Expiry on the box', '<input type="month" id="ae" name="ae" placeholder="2029-08" required>')}`;
   d.innerHTML = `<form class="sc" id="askF" novalidate aria-labelledby="askT"><header class="sh"><h1 id="askT" tabindex="-1" autofocus>${isNew ? 'Which lens is this?' : 'Check the box by eye'}</h1><p>${isNew ? 'Product number ' + esc(p.gtin) : 'Serial ' + esc(p.serial)}</p><button type="button" class="ib" data-a="noask" aria-label="Close">${icon('x')}</button></header><div class="sb">${body}</div><footer class="sf">${go('Save')}</footer></form>`;
@@ -336,8 +348,8 @@ export const deliverSheet = (id) => { const o = find(id), hand = o.ship.method =
 
 /* ---------- Standby and consignment: used or not? ---------- */
 export function informSheet(id) {
-  const o = find(id), l = o.lenses.find((x) => x.state === 'at' && x.kind === 'standby' && !x.informed); if (!l) return finish(); run(o, 'inform'); save();
-  const t = `${o.owner}, ${no(o)}, ${o.hospital}\nStandby lens ${full(l)}, serial ${l.sn}.\nPlease ask the hospital: used or not used?`;
+  const o = find(id), ls = o.lenses.filter((x) => x.state === 'at' && x.kind === 'standby' && !x.informed); if (!ls.length) return finish(); run(o, 'inform'); save();
+  const t = `${o.owner}, ${no(o)}, ${o.hospital}\n${ls.map((l) => `Standby lens ${full(l)}, serial ${l.sn}.`).join('\n')}\nPlease ask the hospital: used or not used?`;
   sheet({ title: esc(o.owner) + ' is informed', sub: head(o), body: `<p>The task is now under ${esc(o.owner)}. You can also send him this message.</p><p class="quote">${esc(t)}</p>`, foot: shareRow(t, true) });
 }
 export function replySheet(id) {
@@ -345,14 +357,14 @@ export function replySheet(id) {
   orderForm(o, {
     title: 'Used or not used?',
     body: `${consOut(o) ? `<p>${tag(leftText(o), daysLeft(o) < 0 ? 'r' : daysLeft(o) <= LIMIT.soon ? 'a' : '')} Finish by ${day(finishBy(o))}</p>` : ''}<div class="uses" id="uses">${ls.map((l) => `<fieldset class="use"><legend class="vh">${esc(full(l))}, serial ${esc(l.sn)}</legend>${lensLine(l, 1, 'Serial ' + esc(l.sn))}<div class="seg" style="--cols:2">${[['used', 'Used'], ['back', 'Not used']].map(([k, t]) => `<label><input type="radio" name="u-${esc(l.sn)}" data-sn="${esc(l.sn)}" value="${k}"><span>${t}</span></label>`).join('')}</div></fieldset>`).join('')}</div>${errP('uses')}
-      <div class="sb2" id="usedP" hidden>${seg('as', 'Bill the used lens as', [['commercial', 'Commercial'], ['sample', 'Sample']], o.type === 'sample' ? 'sample' : 'commercial')}${field('usrh', 'SRH number', input('usrh', o.srh, code), { hide: true })}<div id="upriceP">${seg('uprice', 'Price', [['default', 'Default price'], ['custom', 'Custom price']], 'default')}</div>${field('uamt', 'Price for 1 lens', `<span class="rs">${input('uamt', '', 'inputmode="decimal" required')}</span>`, { hint: 'Without GST', hide: true })}</div>
+      <div class="sb2" id="usedP" hidden>${seg('as', 'Bill the used lens as', [['commercial', 'Commercial'], ['sample', 'Sample']], o.type === 'sample' ? 'sample' : 'commercial')}${field('usrh', 'SRH number', input('usrh', o.srh, code), { hide: true })}<div id="upriceP">${seg('uprice', 'Price', [['default', 'Default price'], ['custom', 'Custom price']], 'default')}</div><div class="group2" id="ucustom" hidden>${seg('ugst', 'The amount is', GST, 'without')}${field('uamt', 'Price for 1 lens', `<span class="rs">${input('uamt', '', 'inputmode="decimal" required')}</span>`)}</div></div>
       <div class="sb2" id="backP" hidden>${seg('how', 'How does the unused lens come back?', [['collect', 'We collect it'], ['sent', 'Hospital sends it']], 'collect')}<div id="colP">${people('col', 'Who collects it?')}</div>${field('ref', 'Courier or bus details', input('ref', '', 'required'), { hint: 'Courier name and POD number', hide: true })}</div>`,
     foot: `${go('Save')}${btn('later', 'Hospital does not know yet, ask later', o.uid, 'w')}`,
     submit: (c) => {
       const pick = (v) => [...document.querySelectorAll(`#uses input[value=${v}]:checked`)].map((i) => i.dataset.sn), used = pick('used'), back = pick('back'), as = radio('as'), how = radio('how'), own = as === 'commercial' && radio('uprice') === 'custom', amt = money(val('uamt')), srh = val('usrh').toUpperCase(), who = radio('col') || '';
       if (!used.length && !back.length) { $('usesE').textContent = 'Choose Used or Not used.'; $('uses').querySelector('input').focus(); return; }
       if (!check(['usrh', !used.length || as !== 'sample' || srh.length >= 3, 'Enter the SRH number.'], ['uamt', !used.length || !own || amt > 0, 'Enter the price as a number.'], ['col', !back.length || how !== 'collect' || who, 'Choose who collects it.'], ['ref', !back.length || how !== 'sent' || val('ref'), 'Enter the courier or bus details.'])) return;
-      step(c, 'reply', { used, back, as, srh: as === 'sample' ? srh : '', price: own ? amt : null, how, who, ref: val('ref') }, [used.length && 'The office will bill the used ' + (used.length > 1 ? 'lenses' : 'lens'), back.length && (how === 'collect' ? who + ' will collect the other' : 'The other is on the way back')].filter(Boolean).join('. ').replace('other', used.length ? 'other' : 'lens'));
+      step(c, 'reply', { used, back, as, srh: as === 'sample' ? srh : '', price: own ? amt : null, gst: own && radio('ugst') === 'with', how, who, ref: val('ref') }, [used.length && 'The office will bill the used ' + (used.length > 1 ? 'lenses' : 'lens'), back.length && (how === 'collect' ? who + ' will collect the other' : 'The other is on the way back')].filter(Boolean).join('. ').replace('other', used.length ? 'other' : 'lens'));
     },
   });
   if (ls.length === 1) return; const a = document.createElement('div'); a.className = 'acts all'; a.innerHTML = btn('allused', 'All used') + btn('allback', 'None used'); $('uses').before(a);
@@ -361,7 +373,7 @@ export const allUses = (v) => { document.querySelectorAll(`#uses input[value=${v
 /* Shows only the questions that are needed now */
 export function fitReply() {
   const has = (v) => !!document.querySelector(`#uses input[value=${v}]:checked`), sample = radio('as') === 'sample', sent = radio('how') === 'sent'; if (has('used') || has('back')) $('usesE').textContent = '';
-  $('usedP').hidden = !has('used'); $('backP').hidden = !has('back'); $('usrhF').hidden = !sample; $('upriceP').hidden = sample; $('uamtF').hidden = sample || radio('uprice') !== 'custom'; $('colP').hidden = sent; $('refF').hidden = !sent;
+  $('usedP').hidden = !has('used'); $('backP').hidden = !has('back'); $('usrhF').hidden = !sample; $('upriceP').hidden = sample; $('ucustom').hidden = sample || radio('uprice') !== 'custom'; $('colP').hidden = sent; $('refF').hidden = !sent;
 }
 export function laterSheet(id) {
   const o = find(id), max = consOut(o) ? iso(Math.max(now(), finishBy(o))) : ''; orderForm(o, {
@@ -370,7 +382,7 @@ export function laterSheet(id) {
   });
 }
 export const usedSheet = (x) => { const [id, as] = x.split('/'), o = find(id), of = (c) => c.lenses.filter((l) => l.state === 'used' && (l.as || 'commercial') === as), ls = of(o); if (!ls.length) return finish(CHANGED); orderForm(o, {
-  title: 'Bill used lens', body: `<div class="lrs">${ls.map((l) => lensLine(l, 1, 'Serial ' + esc(l.sn))).join('')}</div><p class="info">${as === 'sample' ? 'Bill as <b>sample</b>, ' + esc(srhT(ls[0].srh)) : 'Bill as <b>commercial</b>, ' + esc([...new Set(ls.map(priceText))].join(', ').toLowerCase())}${ls.some((l) => l.price != null) ? ', without GST' : ''}</p>${field('uno', 'Invoice number', input('uno', '', code))}`, foot: go(`Save and close ${plural(ls.length, 'lens')}`),
+  title: 'Bill used lens', body: `<div class="lrs">${ls.map((l) => lensLine(l, 1, 'Serial ' + esc(l.sn))).join('')}</div><p class="info">${as === 'sample' ? 'Bill as <b>sample</b>, ' + esc(srhT(ls[0].srh)) : 'Bill as <b>commercial</b>, ' + esc([...new Set(ls.map(priceText))].map(low).join(', '))}</p>${field('uno', 'Invoice number', input('uno', '', code))}`, foot: go(`Save and close ${plural(ls.length, 'lens')}`),
   submit: (c) => { const nr = val('uno').toUpperCase(), used = nr && billUsed(nr, c); if (!check(['uno', !!nr, 'Enter the invoice number.'], ['uno', !used, used])) return; step(c, 'usedbill', { sn: of(c).map((l) => l.sn), no: nr }, (y) => y.status === 'closed' ? 'Billed. The order is closed' : 'Billed and closed'); },
 }); };
 export const scanCollect = (x) => { const [id, sn] = x.split('/'); openScan({

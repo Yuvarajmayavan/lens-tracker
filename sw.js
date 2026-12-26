@@ -1,6 +1,6 @@
 /* Keeps the app on the phone, so it opens at once and without internet.
    release.sh writes a new VERSION, and that makes every phone fetch the new files. */
-const VERSION = '2026.12.26-8920dc', CACHE = 'lenstrack-' + VERSION;
+const VERSION = '2026.12.26-71db62', CACHE = 'lenstrack-' + VERSION;
 const FILES = [
   './', 'app.css', 'parser.js', 'barcode-ponyfill.js', 'zxing_reader.wasm', 'manifest.webmanifest',
   'js/alerts.js', 'js/app.js', 'js/core.js', 'js/items.js', 'js/photos.js', 'js/pick.js', 'js/scan.js', 'js/scan-worker.js', 'js/sheets.js', 'js/sync.js', 'js/ui.js', 'js/views.js',

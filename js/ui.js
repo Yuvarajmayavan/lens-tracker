@@ -12,11 +12,11 @@ export const av = (n) => `<span class="av" aria-hidden="true">${esc(ini(n))}</sp
 export const tag = (t, c = '') => `<span class="tag ${c}">${t}</span>`;
 /* what: read by screen readers only, so ten "Confirm" buttons do not all sound the same */
 export const btn = (a, t, id = '', c = '', ic = '', what = '') => `<button type="button" class="b ${c}" data-a="${a}" data-id="${esc(id)}">${ic && icon(ic)}${t}${what && `<span class="vh"> ${esc(what)}</span>`}</button>`;
-export const groupLens = (ls) => { const m = new Map(); ls.forEach((l) => { const k = [l.i, l.power, l.cyl || 0, l.size || '', l.axis || '', l.kind, l.price ?? ''].join('|'), g = m.get(k) || { ...l, n: 0 }; g.n += l.n || 1; m.set(k, g); }); return [...m.values()]; };
+export const groupLens = (ls) => { const m = new Map(); ls.forEach((l) => { const k = [l.i, l.power, l.cyl || 0, l.size || '', l.axis || '', l.kind, l.price ?? '', l.price != null && l.gst ? 1 : 0].join('|'), g = m.get(k) || { ...l, n: 0 }; g.n += l.n || 1; m.set(k, g); }); return [...m.values()]; };
 const disc = (l) => isOvd(l) ? '<span class="disc ovd">OVD</span>' : `<span class="disc${l.kind === 'standby' ? ' sby' : ''}">${l.power < 0 ? '\u2212' : ''}${Math.abs(l.power).toFixed(1)}</span>`;
 /* Model number first, because that is what stands on the box */
 export const lensLine = (l, n = 1, small = '') => { const m = modelNo(l), name = item(l.i).name, x = extras(l), c = l.n && n < 2 ? l.n : n; return `<span class="lr">${disc(l)}<span class="ln"><b>${esc(m || name)}</b>${c > 1 ? `<em>× ${c}</em>` : ''}${l.kind === 'standby' ? tag('Standby', 'y') : ''}${m || x ? `<small class="cy">${esc([m && name, x].filter(Boolean).join(', '))}</small>` : ''}${small && `<small>${small}</small>`}</span></span>`; };
-export const priceText = (l) => l.price == null ? 'Default price' : 'Custom price ' + rupees(l.price);
+export const priceText = (l) => l.price == null ? 'Default price' : 'Custom price ' + rupees(l.price) + (l.gst ? ' with GST' : ' without GST');
 /* price: only for people who may see it. A default price is not shown as a number. */
 export const lensList = (ls, price) => `<div class="lrs">${groupLens(ls).map((g) => lensLine(g, g.n, price && g.price != null ? priceText(g) : '')).join('')}</div>`;
 export const lensText = (ls, brk = '\n') => groupLens(ls.map((l) => ({ ...l, price: null }))).map((g) => g.n + ' × ' + full(g) + (g.kind === 'standby' ? ' standby' : '')).join(brk);

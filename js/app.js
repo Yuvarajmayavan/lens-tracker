@@ -74,7 +74,10 @@ const drawTo = (id) => { render(); if (id) document.querySelector(`#page .card .
 function done(text, more, id) { save(); if ($('sheet').open) return finish(text, more, id); vt('list', () => drawTo(id)); toast(text, more); }
 const tap = (id, a, text, more) => { const o = find(id), why = run(o, a); if (!why && a === 'confirm' && OFFICE && o.isNew) addCustomer({ ...o.cust, by: o.owner }); done(why || text, why ? undefined : more, id); };
 const flash = (b, t) => { const x = b.lastChild, old = x.textContent; x.textContent = t; clearTimeout(flash.t); flash.t = setTimeout(() => { x.textContent = old; }, 2000); };
-const count = (i, by) => { const d = sh.draft(), v = Math.min(+$('q' + i).max, Math.max(1, (+d.items[i].qty || 0) + by)); d.items[i].qty = v; $('q' + i).value = v; mark('q' + i, ''); sh.fitOrder(); };
+const count = (i, b, by) => {
+  const it = sh.draft().items[i], k = b.dataset.k, id = (k === 'sb' ? 's' : 'q') + i, f = $(id), v = Math.min(k === 'sb' ? +it.qty || 1 : +f.max, Math.max(+f.min, (+it[k] || 0) + by)); it[k] = f.value = v; mark(id, '');
+  if (k === 'qty' && +it.sb > v && $('s' + i)) { it.sb = $('s' + i).value = v; mark('s' + i, ''); } sh.fitOrder();   // never more standby than ordered lenses
+};
 const on = {
   /* login, demo and office */
   lrole: (id) => { L.role = id; render(); document.querySelector(`[data-a=lrole][data-id=${id}]`).focus(); }, lname: pickName, lback: () => pickName(''), key: (k) => pressKey(k, enter), names: sh.namesSheet, names2: loadNames,
@@ -89,8 +92,8 @@ const on = {
   picked, pickmore: pickMore, nopick: () => $('pick').close(),
   /* salesperson */
   new: sh.newOrder, again: sh.orderAgain, seen: (id) => tap(id, 'seen', 'Removed from your tasks. It stays in the dashboard'), pickhos: sh.pickHospital, pickitem: (i) => sh.pickItem(+i),
-  addline: () => { const d = sh.draft(); d.items.push({ i: '', power: '', cyl: '', size: '', axis: '', qty: 1, price: '' }); sh.drawLines(); sh.pickItem(d.items.length - 1); },
-  delline: (i) => { sh.draft().items.splice(+i, 1); sh.drawLines(); $('lines').querySelector('button').focus(); }, less: (i) => count(i, -1), more: (i) => count(i, 1),
+  addline: () => { const d = sh.draft(); d.items.push({ i: '', power: '', cyl: '', size: '', axis: '', qty: 1, price: '', sb: 1, sp: '', sc: '' }); sh.drawLines(); sh.pickItem(d.items.length - 1); },
+  delline: (i) => { sh.draft().items.splice(+i, 1); sh.drawLines(); $('lines').querySelector('button').focus(); }, less: (i, b) => count(i, b, -1), more: (i, b) => count(i, b, 1),
   cancel: sh.cancelSheet, cancelyes: sh.cancelOrder, reply: sh.replySheet, later: sh.laterSheet, allused: () => sh.allUses('used'), allback: () => sh.allUses('back'), deliver: sh.deliverSheet,
   /* office */
   confirm: (id) => tap(id, 'confirm', 'Confirmed. Now scan and bill', { label: 'Undo', go: () => on.unconfirm(id) }),
@@ -122,7 +125,7 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.id === 'typed') { typed($('tsn').value); $('tsn').value = ''; } else if (e.target.id === 'askF') sh.saveAsk(); else form?.submit?.(); });
 
 /* ---------- Typing and choosing ---------- */
-const TEXT = ['nn', 'nc', 'note', 'sp', 'sc', 'srh'];
+const TEXT = ['nn', 'nc', 'note', 'srh'];
 document.addEventListener('input', (e) => {
   const t = e.target, d = sh.draft(); if (t.id === 'find') { view.q = t.value; view.n = 40; drawList(); return; }
   if (t.id === 'pickQ') return drawPick();
@@ -136,7 +139,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', async (e) => {
   const t = e.target, d = sh.draft();
   if (t.id === 'mine') { S.mine = t.checked; save(); render(); }
-  if (t.name === 'otype') { d.type = t.value; d.items.forEach((x, i) => mark('m' + i, '')); sh.fitOrder(); } if (t.name === 'oprice') { d.price = t.value; sh.fitOrder(); if (t.value === 'custom') $('r0').focus({ preventScroll: true }); } if (t.id === 'stby') { d.standby = t.checked; sh.fitOrder(); }
+  if (t.name === 'otype') { d.type = t.value; d.items.forEach((x, i) => mark('m' + i, '')); sh.fitOrder(); } if (t.name === 'oprice') { d.price = t.value; sh.fitOrder(); if (t.value === 'custom') $('customF').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } if (t.name === 'ogst') { d.gst = t.value === 'with'; sh.fitOrder(); }
   if (t.name === 'method') sh.fitMethod(t.value); if (t.closest('#uses') || ['as', 'uprice', 'how'].includes(t.name)) sh.fitReply();
   if (t.id === 'rfile' && t.files[0]) { const f = t.files[0]; t.value = ''; $('rows').value = await f.text(); mark('rows', ''); touched(); }
   if (t.id === 'sfile' && t.files[0]) { const f = t.files[0]; t.value = ''; photoCode(f); }

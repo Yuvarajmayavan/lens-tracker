@@ -13,6 +13,8 @@ export const wide = matchMedia('(min-width: 60rem)');
 /* ---------- What each person has to do now ---------- */
 const due = (l) => !l.follow || l.follow <= iso(now());
 const toAsk = (x) => x.l.state === 'at' && due(x.l) && (isCons(x.o) ? daysOut(x.o) >= LIMIT.ask || daysLeft(x.o) <= LIMIT.soon : x.l.informed);
+/* One card for each order, also when it has more than one standby lens. The longest waiting one decides what is late. */
+const byOrder = (l) => orders(l).map((o) => { const all = l.filter((x) => x.o === o); return { ...all[0], ls: all.map((x) => x.l) }; });
 const orders = (l) => [...new Set(l.map((x) => x.o))];
 /* A list of groups: {title, list, card}. Groups with wait are only for information and are not counted. */
 function tasks(r, n) {
@@ -23,7 +25,7 @@ function tasks(r, n) {
     const my = (o) => o.owner === n, askCons = orders(op.filter((x) => my(x.o) && isCons(x.o) && toAsk(x)));
     add('Rejected by office', by('rejected').filter((o) => my(o) && !o.seen), (o) => orderCard(o, esc(o.events.at(-1).note), btn('again', 'Correct and order again', o.uid, 'p', '', no(o)) + btn('seen', 'OK', o.uid, '', '', no(o)), 'r'));
     add('Consignment: used or not?', askCons.sort((a, b) => daysLeft(a) - daysLeft(b)), (o) => orderCard(o, `Finish by ${day(finishBy(o))}`, btn('reply', 'Used or not?', o.uid, 'p', '', no(o)), '', some(o, 'at')));
-    add('Standby lens: used or not?', op.filter((x) => my(x.o) && !isCons(x.o) && toAsk(x)), (x) => lensCard(x, btn('reply', 'Used or not?', x.o.uid, 'p', '', no(x.o))));
+    add('Standby lens: used or not?', byOrder(op.filter((x) => my(x.o) && !isCons(x.o) && toAsk(x))), (x) => lensCard(x, btn('reply', 'Used or not?', x.o.uid, 'p', '', no(x.o))));
     add('Did it reach the hospital?', by('dispatched').filter((o) => my(o) && o.ship.method !== 'hand'), (o) => orderCard(o, METHODS[o.ship.method] + ', ' + esc(o.ship.pod ? 'POD ' + o.ship.pod : o.ship.bus), btn('deliver', 'Mark delivered', o.uid, 'p', '', no(o))));
     add('On hold in office', by('hold').filter(my), (o) => orderCard(o, held(o), btn('cancel', 'Cancel order', o.uid, 'd', '', no(o))), true);
     add('Consignment at hospitals', orders(op.filter((x) => my(x.o) && isCons(x.o) && x.l.state === 'at')).filter((o) => !askCons.includes(o)), (o) => orderCard(o, `Finish by ${day(finishBy(o))}`, btn('reply', 'Used or not?', o.uid, '', '', no(o)), '', some(o, 'at')), true);
@@ -35,8 +37,8 @@ function tasks(r, n) {
     });
     add('Scan and bill', by('confirmed'), (o) => { const c = o.lenses.filter(ready).length; return orderCard(o, c ? c + ' of ' + o.lenses.length + ' done' : '', btn('bill', 'Scan and bill', o.uid, 'p', 'scan', no(o))); });
     const used = op.filter((x) => x.l.state === 'used');
-    add('Used lenses to bill', orders(used).flatMap((o) => ['commercial', 'sample'].map((as) => ({ o, as, ls: used.filter((x) => x.o === o && (x.l.as || 'commercial') === as).map((x) => x.l) }))).filter((x) => x.ls.length), ({ o, as, ls }) => orderCard(o, `${as === 'sample' ? 'Bill as sample, ' + esc(srhT(ls[0].srh)) : 'Bill as commercial, ' + esc([...new Set(ls.map(priceText))].join(', ').toLowerCase())}<br>Serial ${ls.map((l) => esc(l.sn)).join(', ')}`, btn('usedbill', 'Add invoice number', o.uid + '/' + as, 'p', 'receipt', no(o)), '', ls));
-    add('Tell the salesperson about standby', op.filter((x) => x.u.role === 'office' && x.l.state === 'at' && x.u.d >= LIMIT.remind), (x) => lensCard(x, btn('inform', 'Inform ' + esc(x.o.owner), x.o.uid, 'p', 'bell', no(x.o))));
+    add('Used lenses to bill', orders(used).flatMap((o) => ['commercial', 'sample'].map((as) => ({ o, as, ls: used.filter((x) => x.o === o && (x.l.as || 'commercial') === as).map((x) => x.l) }))).filter((x) => x.ls.length), ({ o, as, ls }) => orderCard(o, `${as === 'sample' ? 'Bill as sample, ' + esc(srhT(ls[0].srh)) : 'Bill as commercial, ' + esc([...new Set(ls.map(priceText))].map((t) => t[0].toLowerCase() + t.slice(1)).join(', '))}<br>Serial ${ls.map((l) => esc(l.sn)).join(', ')}`, btn('usedbill', 'Add invoice number', o.uid + '/' + as, 'p', 'receipt', no(o)), '', ls));
+    add('Tell the salesperson about standby', byOrder(op.filter((x) => x.u.role === 'office' && x.l.state === 'at' && x.u.d >= LIMIT.remind)), (x) => lensCard(x, btn('inform', 'Inform ' + esc(x.o.owner), x.o.uid, 'p', 'bell', no(x.o))));
     add('On hold', by('hold'), (o) => orderCard(o, held(o), btn('confirm', 'Stock is ready, confirm', o.uid, 'p', '', no(o)) + btn('reject', 'Reject', o.uid, 'd', '', no(o))), true);
   }
   if (r === 'delivery') {
@@ -60,7 +62,7 @@ const cardTop = (o, right) => `<div class="ch"><h3><button type="button" class="
 export const seesPrice = (o) => role() === 'office' || (role() === 'sales' && o.owner === me());
 const left = (o) => tag(leftText(o), daysLeft(o) < 0 ? 'r' : daysLeft(o) <= LIMIT.soon ? 'a' : '');
 const orderCard = (o, info, acts, c = '', ls = o.lenses) => `<li class="card" style="--k:${key('o-' + o.uid)}">${cardTop(o, consOut(o) ? left(o) : waited(o.events.at(-1).t))}${no(o)}, ${TYPES[o.type].toLowerCase()} order by ${esc(o.owner)}</p>${o.type === 'sample' ? tag(o.srh ? esc(srhT(o.srh)) : 'SRH number missing', o.srh ? '' : 'r') : ''}</div>${lensList(ls, seesPrice(o) && ls === o.lenses)}${info && `<p class="info ${c}">${info}</p>`}${acts && `<div class="acts">${acts}</div>`}</li>`;
-const lensCard = (x, acts, info = '') => `<li class="card" style="--k:${key('l-' + x.l.sn)}">${cardTop(x.o, lateTag(x.u))}${no(x.o)}, order by ${esc(x.o.owner)}</p></div>${lensLine(x.l, 1, 'Serial ' + esc(x.l.sn))}${info && `<p class="info">${info}</p>`}${acts && `<div class="acts">${acts}</div>`}</li>`;
+const lensCard = (x, acts, info = '') => `<li class="card" style="--k:${key('l-' + x.l.sn)}">${cardTop(x.o, lateTag(x.u))}${no(x.o)}, order by ${esc(x.o.owner)}</p></div>${(x.ls || [x.l]).map((l) => lensLine(l, 1, 'Serial ' + esc(l.sn))).join('')}${info && `<p class="info">${info}</p>`}${acts && `<div class="acts">${acts}</div>`}</li>`;
 const group = (g) => `<section class="group"><h2 style="--k:${key('h-' + g.title)}">${g.title} <span>${g.list.length}</span></h2><ul>${g.list.map(g.card).join('')}</ul></section>`;
 const lens = '<svg aria-hidden="true"><use href="#i-lens"/></svg>';
 

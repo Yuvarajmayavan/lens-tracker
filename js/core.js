@@ -203,7 +203,7 @@ export const STEP = {
   /* What the hospital says. used, back: serial numbers. as: how a used lens is billed. how: collect or sent. */
   reply: { no: (o, x) => [...x.used, ...x.back].every((sn) => at(o, sn, 'at')) ? '' : CHANGED, go(o, x) {
     const r = AS?.role || role() || 'sales', used = x.used.map((sn) => at(o, sn, 'at')), back = x.back.map((sn) => at(o, sn, 'at'));
-    used.forEach((l) => { l.follow = ''; put(l, 'used'); l.as = x.as; l.srh = x.as === 'sample' ? x.srh : ''; l.price = x.as === 'sample' ? null : x.price ?? null; });
+    used.forEach((l) => { l.follow = ''; put(l, 'used'); l.as = x.as; l.srh = x.as === 'sample' ? x.srh : ''; l.price = x.as === 'sample' ? null : x.price ?? null; l.gst = l.price != null && !!x.gst; });
     back.forEach((l) => { l.follow = ''; if (x.how === 'collect') { put(l, 'collect'); l.collector = x.who; } else { put(l, 'returning'); l.ref = x.ref; } });
     if (used.length) log(o, 'used', r, serials(used) + '. To bill as ' + (x.as === 'sample' ? 'sample, ' + srhT(x.srh) : 'commercial'));
     if (back.length) log(o, x.how === 'collect' ? 'notused' : 'sentback', r, serials(back) + '. ' + (x.how === 'collect' ? x.who + ' to collect' : x.ref));
@@ -249,7 +249,8 @@ export function repeat(o, act) {
   if (o.n?.includes(act.n)) return ''; T = act.t; AS = { name: act.name, role: act.role };
   try { const why = STEP[act.a].no(o, act.x); if (!why) { STEP[act.a].go(o, act.x); mark(o, act); } return why; } finally { T = AS = null; }
 }
-/* d: {type, srh, cust, isNew, note, items: [{i, power, cyl, size, axis, qty, price}], standby, standbyPower, standbyCyl} */
+/* d: {type, srh, cust, isNew, note, gst: the prices are with GST, items: [{i, power, cyl, size, axis, qty, price, sb: number of standby lenses, sp, sc: their power and cylinder if not the same}]}
+   The sample orders use standby: true, which is one standby of the first lens. */
 export function create(d) {
   const o = {
     uid: OFFICE ? newId() : 'LT-' + String(S.seq++).padStart(4, '0'), id: '', rev: 0, type: d.type, srh: d.type === 'sample' ? d.srh : '', owner: AS ? AS.sales : me(),
@@ -258,11 +259,14 @@ export function create(d) {
   if (!OFFICE) o.id = o.uid;
   const one = (kind, i, power, cyl) => ({ kind, i: i.i, power: power ?? null, cyl: cyl || null, ...(i.size && { size: i.size }), ...(i.axis && { axis: i.axis }), state: 'slot' });
   d.items.forEach((i) => {
-    const price = d.type === 'commercial' && i.price ? { price: i.price } : {};
+    const price = d.type === 'commercial' && i.price ? { price: i.price, gst: !!d.gst } : {};
     if (isOvd(i)) o.lenses.push({ ...one('order', i), n: i.qty, ...price }); else for (let n = 0; n < i.qty; n++) o.lenses.push({ ...one('order', i, i.power, i.cyl), ...price });
   });
   const main = d.items.find((i) => !isOvd(i));
-  if (d.standby && main && !isCons(o)) o.lenses.push(one('standby', main, d.standbyPower ?? main.power, d.standbyCyl || main.cyl));
+  if (!isCons(o)) d.items.forEach((i) => {
+    if (isOvd(i)) return; const first = d.standby && i === main;
+    for (let n = i.sb ?? (first ? 1 : 0); n > 0; n--) o.lenses.push(one('standby', i, i.sp ?? (first ? d.standbyPower : null) ?? i.power, i.sc || (first && d.standbyCyl) || i.cyl));
+  });
   log(o, 'ordered', 'sales', [o.srh && srhT(o.srh), d.note].filter(Boolean).join('. ')); S.orders.unshift(o);
   if (OFFICE) { S.q[o.uid] = { base: 0, acts: [{ n: 'new', a: '', t: now() }] }; onStep(); }
   return o;
