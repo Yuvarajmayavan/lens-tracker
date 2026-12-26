@@ -1,11 +1,11 @@
 /* Lens tracking: the office data.
    This script belongs to one private Google Sheet. It answers the app on the staff phones and writes every order into the Sheet.
    There are no names and no keys in this file: they are in the Sheet and in its script settings. */
-var APP = 'https://yuvarajmayavan.github.io/lens-tracker/', VERSION = 5, DAY = 864e5, KEEP = 30;   // finished orders stay on the phones for this many days
+var APP = 'https://yuvarajmayavan.github.io/lens-tracker/', VERSION = 6, DAY = 864e5, KEEP = 30, PAY = 70, LETTER = 30, ZONE = 'Asia/Kolkata';   // finished orders stay on the phones for this many days
 
 /* The tabs of the Sheet. People may change Customers, Staff, Items and Boxes by hand. The app writes the others. */
 var TABS = {
-  Orders: ['Order', 'Ordered on', 'Type', 'Salesperson', 'Hospital', 'City', 'Items', 'Price', 'SRH', 'Status', 'Waiting for', 'Invoice or challan', 'Packs', 'Delivers', 'Sent by', 'POD or bus', 'Dispatched', 'Delivered', 'Finish by', 'Closed', 'Last change', 'Deliver before', 'Preferred delivery'],
+  Orders: ['Order', 'Ordered on', 'Type', 'Salesperson', 'Hospital', 'City', 'Items', 'Price', 'SRH', 'Status', 'Waiting for', 'Invoice or challan', 'Packs', 'Delivers', 'Sent by', 'POD or bus', 'Dispatched', 'Delivered', 'Finish by', 'Closed', 'Last change', 'Deliver before', 'Preferred delivery', 'Payment', 'Pay before', 'Feedback letter'],
   History: ['Time', 'Order', 'Hospital', 'Step', 'Person', 'Note', 'Photo'],
   Customers: ['SAP code', 'Name', 'City', 'Salesperson'],
   Staff: ['Name', 'Work'],
@@ -14,17 +14,18 @@ var TABS = {
   Data: ['uid', 'id', 'rev', 'ver', 'last', 'done', 'serials', 'bills', 'json'],
   Photos: ['id', 'file', 'order', 'what', 'by', 'time']
 };
-var LISTS = ['Customers', 'Staff', 'Items', 'Boxes'], DATES = { Orders: [2, 17, 18, 19, 20, 21, 22], History: [1], Boxes: [8], Photos: [6] };
-var WIDE = { Orders: [80, 150, 100, 110, 230, 110, 330, 110, 110, 90, 200, 160, 100, 100, 90, 130, 150, 150, 100, 150, 150, 150, 130], History: [150, 80, 260, 170, 110, 430, 110], Customers: [90, 330, 130, 120], Staff: [170, 110], Items: [110, 260, 80, 70], Boxes: [140, 100, 70, 80, 70, 60, 110, 150, 60] };
+var LISTS = ['Customers', 'Staff', 'Items', 'Boxes'], DATES = { Orders: [2, 17, 18, 19, 20, 21, 22, 25], History: [1], Boxes: [8], Photos: [6] };
+var WIDE = { Orders: [80, 150, 100, 110, 230, 110, 330, 110, 110, 90, 200, 160, 100, 100, 90, 130, 150, 150, 100, 150, 150, 150, 130, 110, 110, 120], History: [150, 80, 260, 170, 110, 430, 110], Customers: [90, 330, 130, 120], Staff: [170, 110], Items: [110, 260, 80, 70], Boxes: [140, 100, 70, 80, 70, 60, 110, 150, 60] };
 /* What each person may add to the history of an order */
 var MAY = {
-  sales: ' ordered sbyans cancelled delivered used notused later sentback ',
-  office: ' confirmed unconfirmed sbyask hold rejected cancelled invoiced assigned informed used notused later sentback usedbill back ',
+  sales: ' ordered sbyans cancelled delivered used notused later sentback pay retask retpic retsent repl ',
+  office: ' confirmed unconfirmed sbyask hold rejected cancelled invoiced assigned informed used notused later sentback usedbill back payok payno letter allowed retok retno credit ',
   delivery: ' wrong packed dispatched delivered collected '
 };
 var STEP = {
   ordered: 'Ordered', confirmed: 'Confirmed', unconfirmed: 'Confirm undone', hold: 'On hold', rejected: 'Rejected', cancelled: 'Cancelled', invoiced: 'Invoice or challan made', assigned: 'Delivery person changed',
   wrong: 'Wrong box stopped', packed: 'Packed and handed over', dispatched: 'Dispatched', delivered: 'Delivered', informed: 'Salesperson informed', used: 'Used', notused: 'Not used', later: 'Not ready yet',
+  pay: 'Payment sent to office', payok: 'Payment accepted', payno: 'Payment still open', letter: 'Feedback submitted', allowed: 'Urgent order allowed', retask: 'Return asked', retpic: 'Photo of the damaged lens', retok: 'Return accepted', retno: 'Return not accepted', retsent: 'Return sent', credit: 'Return settled', repl: 'Replacement ordered',
   sbyask: 'No standby in stock', sbyans: 'Answer about standby', sentback: 'Sent back by hospital', collected: 'Collected from hospital', usedbill: 'Used lens billed', back: 'Back in office', closed: 'Closed'
 };
 
@@ -145,7 +146,7 @@ function sync_(q, me, all, props) {
 }
 function changed_(v, me, mine) {
   var old = Date.now() - KEEP * DAY, hit = [];
-  rows_('Data', 8).forEach(function (r, i) { if (r[3] > v && mine[r[0]] !== r[2] && (v || !r[5] || r[4] > old)) hit.push(i + 2); });
+  rows_('Data', 8).forEach(function (r, i) { if (r[3] > v && mine[r[0]] !== r[2] && (v || +r[5] !== 1 || r[4] > old)) hit.push(i + 2); });
   return docs_(hit, me);
 }
 /* Reads single cells while there are only a few, and the whole column when there are many */
@@ -156,7 +157,7 @@ function docs_(at, me) {
   return json.map(function (j) { return show_(JSON.parse(j), me); });
 }
 /* Delivery people do not get prices */
-function show_(o, me) { if (me.r === 'delivery') o.lenses.forEach(function (l) { delete l.price; }); return o; }
+function show_(o, me) { if (me.r === 'delivery') { o.lenses.forEach(function (l) { delete l.price; }); (o.inv || []).forEach(function (e) { delete e.why; delete e.p; }); } return o; }
 function old_(q, me) {
   var t = clean_(q.q).toLowerCase(), hit = []; if (t.length < 3) return []; var s = tab_('Data'), n = s.getLastRow() - 1; if (n < 1) return [];
   var j = s.getRange(2, 9, n, 1).getValues();
@@ -169,11 +170,11 @@ function put_(p, me, c) {
   var doc = p.doc, at = -1, i, cur = null; if (!doc || typeof doc.uid !== 'string' || doc.uid !== p.uid || !Array.isArray(doc.events) || !Array.isArray(doc.lenses)) return { no: 'This order is not complete.' };
   for (i = 0; i < c.data.length; i++) if (c.data[i][0] === p.uid) { at = i; break; }
   if (at >= 0) { cur = JSON.parse(c.json.getRange(at + 2, 9).getValue()); if (cur.rev !== p.base) return { clash: 1, doc: show_(cur, me) }; }
-  var no = wrong_(cur, doc, me) || twice_(doc, c, at); if (no) return { no: no, doc: cur && show_(cur, me) };
-  if (cur) { doc.id = cur.id; doc.rev = cur.rev + 1; if (me.r === 'delivery') doc.lenses.forEach(function (l, k) { if (cur.lenses[k] && cur.lenses[k].price != null) l.price = cur.lenses[k].price; }); }
+  var no = wrong_(cur, doc, me) || locked_(cur, doc, c) || twice_(doc, c, at); if (no) return { no: no, doc: cur && show_(cur, me) };
+  if (cur) { doc.id = cur.id; doc.rev = cur.rev + 1; if (me.r === 'delivery') doc.lenses.forEach(function (l, k) { if (cur.lenses[k] && cur.lenses[k].price != null) l.price = cur.lenses[k].price; }); if (me.r === 'delivery' && cur.inv) doc.inv = cur.inv; }
   else { doc.id = 'LT-' + ('000' + (++c.seq)).slice(-Math.max(4, String(c.seq).length)); doc.rev = 1; }
   var json = JSON.stringify(doc); if (json.length > 49000) return { no: 'This order is too big for the Sheet. Make two orders.', doc: cur && show_(cur, me) };
-  var last = doc.events[doc.events.length - 1].t, done = /^(closed|rejected|cancelled)$/.test(doc.status) ? 1 : 0;
+  var last = doc.events[doc.events.length - 1].t, done = /^(closed|rejected|cancelled)$/.test(doc.status) ? 1 : doc.status === 'delivered' && doc.lenses.every(function (l) { return l.state === 'closed'; }) ? 2 : 0;   // 2: only the payment, the letter or a credit note is missing
   var line = [doc.uid, doc.id, doc.rev, ++c.ver, last, done, ' ' + live_(doc).join(' ') + ' ', '|' + bills_(doc).join('|').toLowerCase() + '|#' + doc.hospital.toLowerCase()], n = at < 0 ? c.data.length + 2 : at + 2;
   c.json.getRange(n, 1, 1, 9).setValues([[line[0], line[1], line[2], line[3], line[4], line[5], text_(line[6]), text_(line[7]), json]]);
   heads_(); tab_('Orders').getRange(orderLine_(doc.id, n), 1, 1, TABS.Orders.length).setValues([row_(doc, p.row || {})]);
@@ -185,8 +186,8 @@ function put_(p, me, c) {
 /* A Sheet from before these columns gets them with the next order */
 function heads_() {
   var s = tab_('Orders'), n = TABS.Orders.length; if (s.getMaxColumns() < n) s.insertColumnsAfter(s.getMaxColumns(), n - s.getMaxColumns()); if (s.getRange(1, n).getValue()) return;
-  s.getRange(1, 22, 1, 2).setValues([TABS.Orders.slice(21)]).setFontWeight('bold').setBackground('#1238d6').setFontColor('#ffffff'); s.getRange(2, 22, s.getMaxRows() - 1, 2).setVerticalAlignment('top'); s.getRange(2, 22, s.getMaxRows() - 1, 1).setNumberFormat('dd mmm yyyy, h:mm am/pm');
-  s.setColumnWidth(22, 150); s.setColumnWidth(23, 130);
+  s.getRange(1, 22, 1, n - 21).setValues([TABS.Orders.slice(21)]).setFontWeight('bold').setBackground('#1238d6').setFontColor('#ffffff'); s.getRange(2, 22, s.getMaxRows() - 1, n - 21).setVerticalAlignment('top');
+  s.getRange(2, 22, s.getMaxRows() - 1, 1).setNumberFormat('dd mmm yyyy, h:mm am/pm'); s.getRange(2, 25, s.getMaxRows() - 1, 1).setNumberFormat('dd mmm yyyy'); for (var k = 22; k <= n; k++) s.setColumnWidth(k, WIDE.Orders[k - 1]);
 }
 /* Somebody may have sorted the Orders tab, so the line is found by its order number */
 function orderLine_(id, guess) {
@@ -212,6 +213,33 @@ function same_(cur, doc, n) {
   if (doc.lenses.length === cur.lenses.length) return true; if (doc.lenses.length > cur.lenses.length || !doc.events.slice(n).some(function (e) { return e.k === 'sbyans'; })) return false;
   var main = function (o) { return o.lenses.filter(function (l) { return l.kind !== 'standby' || l.sn; }).length; }; return main(doc) >= main(cur);
 }
+/* ---------- Lens out: the payment, the lens or the feedback letter must come in. The same rules as in the app. ---------- */
+function date_(t) { return Utilities.formatDate(new Date(t), ZONE, 'yyyy-MM-dd'); }
+function noon_(d) { return new Date(d + 'T12:00:00+05:30').getTime(); }
+function gone_(l) { return l.state === 'closed' && (l.how === 'returned' || l.how === 'not sent') && (!l.ret || l.ret.set === 'credit'); }
+function invs_(o) {
+  if (o.inv) return o.inv; var out = [], on = function (f) { var e = o.events.filter(f)[0] || o.events[o.events.length - 1]; return date_(e.t); };
+  if (o.type === 'commercial' && o.doc && !o.rep) out.push({ no: o.doc.no, d: on(function (e) { return e.k === 'invoiced'; }) });
+  o.lenses.forEach(function (l) { if (l.inv && l.as !== 'sample' && !out.some(function (e) { return e.no === l.inv; })) out.push({ no: l.inv, d: on(function (e) { return e.k === 'usedbill' && String(e.note).indexOf(l.inv) >= 0; }), used: 1 }); }); return out;
+}
+/* The unpaid invoices. left: days until the last day, below 0 = over */
+function payable_(o) {
+  if (/^(rejected|cancelled)$/.test(o.status)) return []; var today = noon_(date_(Date.now()));
+  return invs_(o).filter(function (e) { return !e.paid && o.lenses.some(function (l) { return (e.used ? l.inv === e.no : l.kind === 'order' && !l.inv) && !gone_(l); }); }).map(function (e) { return { no: e.no, d: e.d, p: e.p, left: PAY - 1 - Math.round((today - noon_(e.d)) / DAY) }; }).sort(function (a, b) { return a.left - b.left; });
+}
+function letterLeft_(o) { return o.type === 'sample' && o.ship && o.ship.t && !o.letter && !/^(closed|cancelled)$/.test(o.status) && o.lenses.some(function (l) { return l.kind === 'order' && !gone_(l); }) ? LETTER - Math.round((noon_(date_(Date.now())) - noon_(date_(o.ship.t))) / DAY) : null; }
+/* A new order for a locked customer goes only as an urgent order, and that one is confirmed only after the office has allowed it. A late letter stops new samples. */
+function locked_(cur, doc, c) {
+  var now = cur ? doc.status === 'confirmed' && cur.status !== 'confirmed' && doc.lock && !doc.lock.ok : !doc.rep; if (!now) return '';
+  var name = doc.hospital.toLowerCase(), sap = doc.cust && doc.cust.code, letter = !cur && doc.type === 'sample', at = [], bad = null, late = null;
+  c.data.forEach(function (r, i) { if (+r[5] === 1 || r[0] === doc.uid) return; var b = String(r[7]); if (letter || sap || b.slice(b.indexOf('|#') + 2) === name) at.push(i + 2); });
+  docs_(at, { r: 'office' }).forEach(function (o) {
+    if (o.hospital.toLowerCase() === name || (sap && o.cust && o.cust.code === sap)) { var e = payable_(o)[0]; if (e && e.left < 0 && (!bad || e.left < bad.left)) bad = e; }
+    if (letter && o.owner === doc.owner) { var n = letterLeft_(o); if (n !== null && n < 0) late = o; }
+  });
+  if (late) return 'New samples are locked. The feedback letter for ' + late.id + ' is late.';
+  return bad && (cur || !(doc.lock && doc.lock.why)) ? 'This customer is locked. The payment of invoice ' + bad.no + ' is late.' : '';
+}
 /* Serial numbers of boxes that are out, and all bill numbers. None of them may be in two orders. */
 function live_(o) { return o.lenses.filter(function (l) { return l.sn && !(l.state === 'closed' && (l.how === 'returned' || l.how === 'not sent')); }).map(function (l) { return l.sn; }); }
 function bills_(o) { var b = o.doc && o.doc.no ? [o.doc.no] : []; o.lenses.forEach(function (l) { if (l.inv && b.indexOf(l.inv) < 0) b.push(l.inv); }); return b; }
@@ -230,7 +258,11 @@ function row_(o, w) {
   var time = function (k) { for (var i = o.events.length - 1; i >= 0; i--) if (o.events[i].k === k) return new Date(o.events[i].t); return ''; }, sent = time('dispatched');
   var own = o.lenses.filter(function (l) { return l.price != null; }).map(function (l) { return l.price + (l.gst ? ' with GST' : ' without GST'); }).filter(function (p, i, a) { return a.indexOf(p) === i; });
   return [o.id, time('ordered'), text_(w.type), text_(o.owner), text_(o.cust && o.cust.name || o.hospital), text_(o.cust && o.cust.city), text_(w.items), o.type === 'sample' ? 'Sample' : own.length ? 'Custom: ' + own.join(', ') : 'Default', text_(o.srh), text_(w.status), text_(w.wait),
-    text_(bills_(o).join(', ')), text_(o.pack), text_(o.deliv), text_(w.sent), text_(w.ref), sent, time('delivered'), sent && o.type === 'consignment' ? new Date(+sent + 15 * DAY) : '', o.status === 'closed' ? time('closed') : '', new Date(o.events[o.events.length - 1].t), typeof o.due === 'number' ? new Date(o.due) : '', { hand: 'By hand', bus: 'By bus', courier: 'By courier' }[o.way] || ''];
+    text_(bills_(o).join(', ')), text_(o.pack), text_(o.deliv), text_(w.sent), text_(w.ref), sent, time('delivered'), sent && o.type === 'consignment' ? new Date(+sent + 15 * DAY) : '', o.status === 'closed' ? time('closed') : '', new Date(o.events[o.events.length - 1].t), typeof o.due === 'number' ? new Date(o.due) : '', { hand: 'By hand', bus: 'By bus', courier: 'By courier' }[o.way] || ''].concat(money_(o));
+}
+function money_(o) {
+  var all = invs_(o), open = payable_(o), l = letterLeft_(o);
+  return [!all.length || /^(rejected|cancelled)$/.test(o.status) ? '' : !open.length ? all.some(function (e) { return e.paid; }) ? 'Paid' : 'Lens returned' : open.every(function (e) { return e.p; }) ? 'Office checks it' : 'Open', open.length ? new Date(noon_(open[0].d) + (PAY - 1) * DAY) : '', o.letter ? 'Submitted' : l !== null ? 'Open' : ''];
 }
 function addLists_(boxes, cust, me) {
   if (boxes.length) {
@@ -252,17 +284,19 @@ function addLists_(boxes, cust, me) {
 /* ---------- Photos: saved in one Drive folder of the owner. The script can open only the files it made itself. ---------- */
 function photoAdd_(q, me, all, props) {
   if (!/^p:[\w-]{8,40}$/.test(q.id || '') || typeof q.data !== 'string' || q.data.length > 6e6) return { error: 'bad' };
-  if (file_(q.id)) return { ok: true };                 // it came already, only the answer was lost
+  var old = file_(q.id); if (old) { shown_(q.id, old); return { ok: true }; } if (!q.data) return { error: 'bad' };                 // it came already, only the answer was lost
   var folder = all.FOLDER; if (!folder) { folder = Drive.Files.create({ name: 'Lens tracking photos', mimeType: 'application/vnd.google-apps.folder' }, null, { fields: 'id' }).id; props.setProperty('FOLDER', folder); }
   var name = clean_(q.name).replace(/[^\w .-]/g, '').slice(0, 80) || 'Photo';
   var f = Drive.Files.create({ name: name + '.jpg', parents: [folder] }, Utilities.newBlob(Utilities.base64Decode(q.data), 'image/jpeg', name + '.jpg'), { fields: 'id' }).id;
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     var s = tab_('Photos'); s.getRange(s.getLastRow() + 1, 1, 1, 6).setValues([[q.id, f, text_(q.order), text_(name), text_(me.n), new Date()]]);
-    var cell = tab_('History').createTextFinder('Photo is coming ' + q.id).findNext(); if (cell) cell.setNumberFormat('General').setFormula('=HYPERLINK("https://drive.google.com/file/d/' + f + '/view","Open photo")');
+    shown_(q.id, f);
   } finally { lock.releaseLock(); }
   CacheService.getScriptCache().put('F:' + q.id, f, 21600); return { ok: true };
 }
+/* The link to the photo in the history. One payment slip can stand in several orders. */
+function shown_(id, f) { tab_('History').createTextFinder('Photo is coming ' + id).findAll().forEach(function (c) { c.setNumberFormat('General').setFormula('=HYPERLINK("https://drive.google.com/file/d/' + f + '/view","Open photo")'); }); }
 function file_(id) {
   var c = CacheService.getScriptCache(), f = c.get('F:' + id), r; if (f) return f;
   r = rows_('Photos', 2).filter(function (x) { return x[0] === id; })[0]; if (r) c.put('F:' + id, r[1], 21600); return r ? r[1] : '';
@@ -277,7 +311,14 @@ function photo_(q) {
    The push service of the browser gets only an empty message. The phone then asks this script for the text. */
 function work_(o, e, by, out) {
   var h = o.hospital + (typeof o.due === 'number' && /^(ordered|invoiced|assigned|packed|sbyask)$/.test(e.k) ? ', before ' + Utilities.formatDate(new Date(o.due), 'Asia/Kolkata', 'd MMM, h:mm a') : ''), say = function (to, title) { if (to && to !== by) out.push({ to: to, title: title, text: h, uid: o.uid }); }, ship = o.ship || {};
-  if (e.k === 'ordered') say('office', 'New order from ' + o.owner);
+  if (e.k === 'ordered') say('office', o.lock ? 'URGENT, customer is locked: ' + o.lock.why : 'New order from ' + o.owner);
+  if (e.k === 'allowed') say(o.owner, 'Your urgent order is allowed');
+  if (e.k === 'pay') say('office', 'Payment to check');
+  if (e.k === 'payok') say(o.owner, 'Payment accepted'); if (e.k === 'payno') say(o.owner, 'Payment still open');
+  if (e.k === 'letter') say(o.owner, 'Feedback letter received');
+  if (e.k === 'retask') say('office', o.lenses.some(function (l) { return l.state === 'rask' && l.ret && l.ret.k === 'damage'; }) ? 'Damaged lens: check the return' : 'Return to check');
+  if (e.k === 'retno') say(o.owner, 'Return not accepted'); if (e.k === 'retsent') say('office', 'A return is on the way');
+  if (e.k === 'credit') say(o.owner, o.lenses.some(function (l) { return l.ret && l.ret.rep === 1; }) ? 'Order the replacement lens' : 'Credit note is made');
   if (e.k === 'rejected') out.push({ to: o.owner, title: 'Order rejected: ' + o.reason, text: h, uid: o.uid });
   if (e.k === 'hold') say(o.owner, 'Order on hold: ' + (o.hold ? o.hold.reason : ''));
   if (e.k === 'sbyask') say(o.owner, 'No standby in stock. What to do?');
@@ -290,13 +331,15 @@ function work_(o, e, by, out) {
   if (e.k === 'informed') say(o.owner, 'Standby lens: used or not used?');
   if (e.k === 'used') say('office', 'Used lens to bill');
   if (e.k === 'sentback') say('office', 'A lens is coming back');
-  if (e.k === 'notused') o.lenses.filter(function (l) { return l.state === 'collect'; }).map(function (l) { return l.collector; }).filter(function (n, i, a) { return a.indexOf(n) === i; }).forEach(function (n) { say(n, 'Collect a lens'); });
+  if (e.k === 'retok') say(o.owner, 'Return accepted');
+  if (e.k === 'notused' || e.k === 'retok') o.lenses.filter(function (l) { return l.state === 'collect'; }).map(function (l) { return l.collector; }).filter(function (n, i, a) { return a.indexOf(n) === i; }).forEach(function (n) { say(n, 'Collect a lens'); });
 }
-/* Once a day, with the first request after 9 in the morning: consignments with 5 days or less */
+/* Once a day, with the first request after 9 in the morning: consignments with 5 days or less, and payments and letters 10, 5, 1 and 0 days before the last day, on the first day over, then every week */
 function daily_(all, props) {
-  var zone = 'Asia/Kolkata', now = new Date(), today = Utilities.formatDate(now, zone, 'yyyy-MM-dd'), out = [], at = []; if (all.DAY === today || +Utilities.formatDate(now, zone, 'H') < 9) return out;
-  props.setProperty('DAY', today); rows_('Data', 8).forEach(function (r, i) { if (!r[5]) at.push(i + 2); }); var noon = function (d) { return new Date(d + 'T12:00:00+05:30').getTime(); };
+  var zone = ZONE, now = new Date(), today = Utilities.formatDate(now, zone, 'yyyy-MM-dd'), out = [], at = []; if (all.DAY === today || +Utilities.formatDate(now, zone, 'H') < 9) return out;
+  props.setProperty('DAY', today); rows_('Data', 8).forEach(function (r, i) { if (+r[5] !== 1) at.push(i + 2); }); var noon = noon_, day = function (n) { return [10, 5, 1, 0].indexOf(n) >= 0 || (n < 0 && -n % 7 === 1); }, words = function (n) { return n < 0 ? -n + (n === -1 ? ' day' : ' days') + ' over' : n === 0 ? 'last day' : n + (n === 1 ? ' day' : ' days') + ' left'; };
   docs_(at, { r: 'office' }).forEach(function (o) {
+    var e = payable_(o).filter(function (x) { return !x.p; })[0], l = letterLeft_(o); if (e && day(e.left)) out.push({ to: o.owner, title: 'Payment ' + words(e.left) + (e.left < 0 ? ', customer is locked' : ''), text: o.hospital + ', ' + e.no, uid: o.uid }); if (l !== null && day(l)) out.push({ to: o.owner, title: 'Feedback letter ' + words(l) + (l < 0 ? ', new samples are locked' : ''), text: o.hospital, uid: o.uid });
     if (o.type !== 'consignment' || !o.ship || !o.ship.t) return; var left = 15 - Math.round((noon(today) - noon(Utilities.formatDate(new Date(o.ship.t), zone, 'yyyy-MM-dd'))) / DAY); if (left > 5) return;
     var has = function (s) { return o.lenses.some(function (l) { return l.state === s; }); }, t = left < 0 ? -left + (left === -1 ? ' day' : ' days') + ' late' : left === 0 ? 'Last day' : left + (left === 1 ? ' day left' : ' days left');
     if (has('at')) out.push({ to: o.owner, title: t + ': used or not used?', text: o.hospital, uid: o.uid }); if (has('used')) out.push({ to: 'office', title: t + ': bill the used lens', text: o.hospital, uid: o.uid });
