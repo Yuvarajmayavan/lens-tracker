@@ -14,7 +14,9 @@ import { countTasks, seesPrice, view } from './views.js';
 import { link, net, unsent, ask } from './sync.js';
 import { alerts, iPhone } from './alerts.js';
 
-const head = (o) => `${no(o)}, ${esc(o.hospital)}`;
+/* The office needs the SAP code of the customer for the bill */
+const sap = (o) => role() === 'office' && o.cust?.code ? ', SAP code ' + esc(o.cust.code) : '';
+const head = (o) => `${no(o)}, ${esc(o.hospital)}${sap(o)}`;
 /* A form for one order. If the order changed meanwhile, on another phone for example, nothing is saved. */
 function orderForm(o, s) {
   const n = o.events.length, { submit } = s;
@@ -75,7 +77,7 @@ export function detail(id) {
   };
   const scanned = o.lenses.some(ready), out = consOut(o), days15 = out ? `<div class="meter ${daysLeft(o) < 0 ? 'r' : daysLeft(o) <= LIMIT.soon ? 'a' : ''}"><p><b>${daysLeft(o) < 0 ? esc(leftText(o)) : daysOut(o) ? `Day ${daysOut(o)} of ${LIMIT.cons}` : 'Dispatched today'}</b><span>Finish by ${day(finishBy(o))}</span></p><progress max="${LIMIT.cons}" value="${Math.min(LIMIT.cons, daysOut(o))}" aria-label="Days since dispatch"></progress></div>` : '';
   sheet({
-    title: esc(o.hospital), sub: `${no(o)}, ${TYPES[o.type].toLowerCase()} order by ${esc(o.owner)}`,
+    title: esc(o.hospital), sub: `${no(o)}, ${TYPES[o.type].toLowerCase()} order by ${esc(o.owner)}${sap(o)}`,
     body: `<div class="now ${c}">${ring(o, stop || tone(o) === 'wait' ? 1 : n, 'lg', stop ? 'Stopped' : `Step ${n} of 6`)}<div><b>${statusText(o)}</b><p>${esc(waiting(o))}</p>${['closed', 'cancelled', 'rejected'].includes(o.status) ? '' : `<p>${span(now() - last.t)} at this step</p>`}</div></div>${days15}
       ${o.type === 'sample' ? `<p>${tag(o.srh ? esc(srhT(o.srh)) : 'SRH number missing', o.srh ? '' : 'r')}</p>` : ''}
       <section><h2>Full history</h2><ol class="tl">${o.events.map(line).concat(rest).join('')}</ol></section>
