@@ -38,6 +38,9 @@ export const extras = (l) => [l.cyl && 'cylinder ' + cy(l.cyl), l.axis && 'axis 
 export const full = (l) => [modelNo(l), item(l.i).name, l.power == null ? '' : pw(l.power)].filter(Boolean).join(' ') + (extras(l) && ', ' + extras(l));
 export const short = (l) => [modelNo(l) || item(l.i).name, l.power == null ? '' : pw(l.power)].filter(Boolean).join(' ');
 
+/* Short, but with cylinder and axis, for a decision about one lens */
+export const brief = (l) => (short(l) + ' ' + extras(l).replace(',', '')).trim();
+
 /* ---------- Product numbers (GTIN). The square code on the FRONT of a box has one, the code on the back has none. ---------- */
 export const LKEY = 'lenstrack-lenses-1';
 const OLD = { 'Eyecryl SERT': 'PLHFD6', 'Eyecryl Plus': 'ASHFY600', 'Eyecryl Toric': 'HFY', 'Eyecryl ACTV': 'DIHFY600', 'Optiflex Xtense Plus': 'LMF20E', 'Eyecryl ACTV Toric': 'HFYD', 'Eyecryl SERT Toric': 'PLHFD6T' };

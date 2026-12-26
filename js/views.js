@@ -1,9 +1,9 @@
 /* The screens: login, my tasks, dashboard and open lenses. */
 import {
-  $, S, STAFF, ROLE, TYPES, METHODS, LIMIT, FIRST_PIN, DAY, STEPS, DONE, OFFICE, esc, ini, me, role, now, iso, day, when, plural, srhT, no, isCons, consOut, daysOut, daysLeft, leftText, finishBy, srhUsed, twin, boxes, ready, isLate, byDue,
+  $, S, STAFF, ROLE, TYPES, METHODS, LIMIT, FIRST_PIN, DAY, STEPS, DONE, OFFICE, esc, ini, me, role, now, iso, day, when, plural, srhT, no, isCons, consOut, daysOut, daysLeft, leftText, finishBy, srhUsed, twin, boxes, ready, isLate, byDue, noSby, missing, and,
   openLenses, stepNo, waiting, evName, hash,
 } from './core.js';
-import { full, short, modelNo } from './items.js';
+import { full, short, brief, modelNo } from './items.js';
 import { icon, av, tag, btn, lensLine, lensList, groupLens, priceText, statusText, tone, ring, waited, wishLine, lateTag, calm } from './ui.js';
 import { link, net, unsent, hello, login, saveLink } from './sync.js';
 import { alerts } from './alerts.js';
@@ -17,25 +17,27 @@ const toAsk = (x) => x.l.state === 'at' && due(x.l) && (isCons(x.o) ? daysOut(x.
 const byOrder = (l) => orders(l).map((o) => { const all = l.filter((x) => x.o === o); return { ...all[0], ls: all.map((x) => x.l) }; });
 const orders = (l) => [...new Set(l.map((x) => x.o))];
 /* A list of groups: {title, list, card}. Groups with wait are only for information and are not counted. */
+const sbyBtn = (o) => o.lenses.some(noSby) ? btn('sbyask', 'No standby in stock', o.uid, '', '', no(o)) : '';
 function tasks(r, n) {
   const by = (s) => S.orders.filter((o) => o.status === s).reverse().sort(byDue), op = openLenses().sort((a, b) => a.l.since - b.l.since), g = [];
   const add = (title, list, card, wait) => { if (list.length) g.push({ title, list, card, wait }); };
-  const held = (o) => `${tag('On hold', 'a')}${esc(o.hold.reason)}, expected ${day(o.hold.date)}`, some = (o, s) => o.lenses.filter((l) => l.state === s);
+  const held = (o) => `${tag('On hold', 'a')}${o.hold.ask ? 'No standby in stock. Waiting for the answer of ' + esc(o.owner) : esc(o.hold.reason) + ', expected ' + day(o.hold.date)}`, some = (o, s) => o.lenses.filter((l) => l.state === s);
   if (r === 'sales') {
     const my = (o) => o.owner === n, askCons = orders(op.filter((x) => my(x.o) && isCons(x.o) && toAsk(x)));
     add('Rejected by office', by('rejected').filter((o) => my(o) && !o.seen), (o) => orderCard(o, esc(o.events.at(-1).note), btn('again', 'Correct and order again', o.uid, 'p', '', no(o)) + btn('seen', 'OK', o.uid, '', '', no(o)), 'r'));
+    add('No standby in stock: what to do?', by('hold').filter((o) => my(o) && o.hold.ask), (o) => orderCard(o, 'Not in stock: ' + esc(and(missing(o).map(brief))) + (o.hold.exp ? '. It can come on ' + day(o.hold.exp) : ''), btn('sbyans', 'Decide now', o.uid, 'p', '', no(o)), 'a'));
     add('Consignment: used or not?', askCons.sort((a, b) => daysLeft(a) - daysLeft(b)), (o) => orderCard(o, `Finish by ${day(finishBy(o))}`, btn('reply', 'Used or not?', o.uid, 'p', '', no(o)), '', some(o, 'at')));
     add('Standby lens: used or not?', byOrder(op.filter((x) => my(x.o) && !isCons(x.o) && toAsk(x))), (x) => lensCard(x, btn('reply', 'Used or not?', x.o.uid, 'p', '', no(x.o))));
     add('Did it reach the hospital?', by('dispatched').filter((o) => my(o) && o.ship.method !== 'hand'), (o) => orderCard(o, METHODS[o.ship.method] + ', ' + esc(o.ship.pod ? 'POD ' + o.ship.pod : o.ship.bus), btn('deliver', 'Mark delivered', o.uid, 'p', '', no(o))));
-    add('On hold in office', by('hold').filter(my), (o) => orderCard(o, held(o), btn('cancel', 'Cancel order', o.uid, 'd', '', no(o))), true);
+    add('On hold in office', by('hold').filter((o) => my(o) && !o.hold.ask), (o) => orderCard(o, held(o), (missing(o).length ? btn('sbyans', 'Change answer', o.uid, '', '', no(o)) : '') + btn('cancel', 'Cancel order', o.uid, 'd', '', no(o))), true);
     add('Consignment at hospitals', orders(op.filter((x) => my(x.o) && isCons(x.o) && x.l.state === 'at')).filter((o) => !askCons.includes(o)), (o) => orderCard(o, `Finish by ${day(finishBy(o))}`, btn('reply', 'Used or not?', o.uid, '', '', no(o)), '', some(o, 'at')), true);
   }
   if (r === 'office') {
     add('New orders to check', by('ordered'), (o) => {
-      const u = srhUsed(o), w = twin(o), t = [o.isNew && tag('New customer', 'a'), u && tag('SRH also in ' + no(u), 'r'), w && tag('Same as ' + no(w), 'a'), esc(o.note)].filter(Boolean).join('');
-      return orderCard(o, t, btn('confirm', 'Confirm', o.uid, 'p', 'check', no(o)) + btn('hold', 'Hold', o.uid, '', '', no(o)) + btn('reject', 'Reject', o.uid, 'd', '', no(o)));
+      const u = srhUsed(o), w = twin(o), t = [o.isNew && tag('New customer', 'a'), u && tag('SRH also in ' + no(u), 'r'), w && tag('Same as ' + no(w), 'a'), o.sby && `<b class="ans">${esc(o.sby)}</b>`, esc(o.note)].filter(Boolean).join('');
+      return orderCard(o, t, btn('confirm', 'Confirm', o.uid, 'p', 'check', no(o)) + btn('hold', 'Hold', o.uid, '', '', no(o)) + btn('reject', 'Reject', o.uid, 'd', '', no(o)) + sbyBtn(o));
     });
-    add('Scan and bill', by('confirmed'), (o) => { const c = o.lenses.filter(ready).length; return orderCard(o, c ? c + ' of ' + o.lenses.length + ' done' : '', btn('bill', 'Scan and bill', o.uid, 'p', 'scan', no(o))); });
+    add('Scan and bill', by('confirmed'), (o) => { const c = o.lenses.filter(ready).length; return orderCard(o, [o.sby && `<b class="ans">${esc(o.sby)}</b>`, c && c + ' of ' + o.lenses.length + ' done'].filter(Boolean).join(''), btn('bill', 'Scan and bill', o.uid, 'p', 'scan', no(o)) + sbyBtn(o)); });
     const used = op.filter((x) => x.l.state === 'used');
     add('Used lenses to bill', orders(used).flatMap((o) => ['commercial', 'sample'].map((as) => ({ o, as, ls: used.filter((x) => x.o === o && (x.l.as || 'commercial') === as).map((x) => x.l) }))).filter((x) => x.ls.length), ({ o, as, ls }) => orderCard(o, `${as === 'sample' ? 'Bill as sample, ' + esc(srhT(ls[0].srh)) : 'Bill as commercial, ' + esc([...new Set(ls.map(priceText))].map((t) => t[0].toLowerCase() + t.slice(1)).join(', '))}<br>Serial ${ls.map((l) => esc(l.sn)).join(', ')}`, btn('usedbill', 'Add invoice number', o.uid + '/' + as, 'p', 'receipt', no(o)), '', ls));
     add('Tell the salesperson about standby', byOrder(op.filter((x) => x.u.role === 'office' && x.l.state === 'at' && x.u.d >= LIMIT.remind)), (x) => lensCard(x, btn('inform', 'Inform ' + esc(x.o.owner), x.o.uid, 'p', 'bell', no(x.o))));

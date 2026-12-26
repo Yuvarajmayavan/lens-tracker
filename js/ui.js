@@ -26,6 +26,7 @@ const KIND = {
   ordered: ['clip'], confirmed: ['check'], invoiced: ['receipt'], packed: ['box'], dispatched: ['truck'], delivered: ['hospital'], closed: ['done', 'done'],
   hold: ['pause', 'wait'], rejected: ['x', 'stop'], cancelled: ['x', 'stop'], wrong: ['alert', 'stop'], assigned: ['users'], unconfirmed: ['undo'], informed: ['bell'],
   used: ['eye'], notused: ['undo'], later: ['clock'], sentback: ['truck'], collected: ['box'], usedbill: ['receipt'], back: ['undo'],
+  sbyask: ['alert', 'wait'], sbyans: ['chat'],
 };
 export const kindIcon = (k, method) => k === 'dispatched' && method ? { hand: 'hand', bus: 'bus', courier: 'truck' }[method] : KIND[k][0];
 export const tone = (o) => KIND[o.status][1] || '';

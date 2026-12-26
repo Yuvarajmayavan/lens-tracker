@@ -1,5 +1,5 @@
 /* Lists, saved data and the rules for every order. There is no screen code in this file. */
-import { item, isOvd, pw, cy, full, product, sampleNo, readLenses, setBoxes, setExtra, oldId } from './items.js';
+import { item, isOvd, pw, cy, full, brief, product, sampleNo, readLenses, setBoxes, setExtra, oldId } from './items.js';
 
 /* ---------- Setup lists for the demo. The office app gets names and customers from its own private Sheet. ---------- */
 export const FIRST_STAFF = {
@@ -14,7 +14,8 @@ export const ROLE = { sales: 'Sales', office: 'Office', delivery: 'Delivery' };
 const DEMO_CUST = [['', 'Demo Eye Hospital', 'Chennai', ''], ['', 'Sample Eye Care', 'Tambaram', ''], ['', 'Test Eye Centre', 'Pondicherry', ''], ['', 'Trial Vision Hospital', 'Trichy', ''], ['', 'Model Eye Clinic', 'Salem', '']];
 export const customers = () => (OFFICE ? S.lists?.cust || [] : DEMO_CUST).map(([code, name, city, by]) => ({ code, name, city, by }));
 export const TYPES = { commercial: 'Commercial', sample: 'Sample', consignment: 'Consignment' };
-export const HOLD = ['Lens not available', 'Standby lens not available', 'Waiting for stock transfer', 'Waiting for approval', 'Other'];
+export const HOLD = ['Lens not available', 'Waiting for stock transfer', 'Waiting for approval', 'Other'];
+const NO_SBY = 'Standby lens not available';
 export const REJECT = ['Customer not in list', 'Lens not available, no date', 'Wrong power or model', 'SRH number not valid', 'Payment pending', 'Duplicate order', 'Other'];
 export const STOP = ['Hospital cancelled', 'Wrong order', 'Wrong bill', 'Other'];
 export const METHODS = { hand: 'By hand', bus: 'By bus', courier: 'By courier' };
@@ -29,7 +30,7 @@ export const EV = {
   ...Object.fromEntries(STEPS), packed: 'Packed and handed over', assigned: 'Delivery person changed', hold: 'On hold',
   rejected: 'Rejected', cancelled: 'Cancelled', unconfirmed: 'Confirm undone', wrong: 'Wrong box stopped', informed: 'Salesperson informed',
   used: 'Used', notused: 'Not used', later: 'Not ready yet', sentback: 'Sent back by hospital', collected: 'Collected from hospital',
-  usedbill: 'Used lens billed', back: 'Back in office',
+  sbyask: 'No standby in stock', sbyans: 'Answer about standby', usedbill: 'Used lens billed', back: 'Back in office',
 };
 /* A consignment leaves with a challan. The invoice comes later, only for the used lenses. */
 export const evName = (o, k) => k === 'invoiced' && o.type === 'consignment' ? 'Challan made' : EV[k];
@@ -168,11 +169,25 @@ export const canUnconfirm = (o) => o.status === 'confirmed' && !o.lenses.some((l
 /* Boxes with a serial number that are already on the way come back by scanning them. OVDs have none, so the office closes such an order here. */
 export const canStop = (o) => ['invoiced', 'packed'].includes(o.status) || (o.status === 'dispatched' && o.lenses.every(isOvd));
 export const ready = (l) => !!(l.sn || l.ok);   // scanned, or counted for an OVD
+export const noSby = (l) => !!l && l.kind === 'standby' && !l.sn && !l.miss, missing = (o) => o.lenses.filter((l) => l.miss);
 export const STEP = {
-  confirm: { no: (o) => need(o, 'ordered', 'hold'), go(o) { o.status = 'confirmed'; o.hold = null; log(o, 'confirmed', 'office'); } },
+  /* The main lens is there, but a standby lens is not. The office asks, and the salesperson decides. from: where the order goes on after the answer */
+  sbyask: { no: (o, x) => need(o, 'ordered', 'confirmed') || (x.k.length && x.k.every((k) => noSby(o.lenses[k])) ? '' : CHANGED), go(o, x) {
+    o.was ||= o.lenses.map(({ kind, i, power, cyl, size, axis, n }) => ({ kind, i, power, cyl, size, axis, n }));   // the history still shows what was ordered
+    const ls = x.k.map((k) => o.lenses[k]); ls.forEach((l) => { l.miss = 1; }); o.sby = '';
+    o.hold = { reason: NO_SBY, date: x.date || iso(now()), exp: x.date || '', ask: 1, from: o.status }; o.status = 'hold'; log(o, 'sbyask', 'office', 'Standby ' + and(ls.map(brief)) + (x.date ? ', expected ' + day(x.date) : ''));
+  } },
+  sbyans: { no: (o) => need(o, 'hold') || (missing(o).length ? '' : CHANGED), go(o, x) {
+    const ls = missing(o); let t;
+    if (x.a === 'wait') { o.hold = { ...o.hold, ask: 0, date: x.date }; return log(o, 'sbyans', 'sales', 'Wait for the standby until ' + day(x.date)); }
+    if (x.a === 'without') { o.lenses = o.lenses.filter((l) => !l.miss); t = ls.length > 1 ? `Send without these ${ls.length} standby lenses` : o.lenses.some((l) => l.kind === 'standby') ? 'Send without this standby lens' : 'Send without standby'; }
+    else { ls.forEach((l, i) => { [l.power, l.cyl] = x.p[i]; delete l.miss; }); t = 'Send this standby: ' + and(ls.map(brief)); }
+    o.status = o.hold.from; o.hold = null; o.sby = t; log(o, 'sbyans', 'sales', t);
+  } },
+  confirm: { no: (o, x) => need(o, 'ordered', 'hold') || (o.hold?.ask && !x.found ? CHANGED : ''), go(o) { o.status = 'confirmed'; o.hold = null; missing(o).forEach((l) => { delete l.miss; }); log(o, 'confirmed', 'office'); } },
   unconfirm: { no: (o) => canUnconfirm(o) ? '' : 'Boxes are already scanned, so this cannot be undone', go(o) { o.status = 'ordered'; log(o, 'unconfirmed', 'office', 'Back in new orders'); } },
   hold: { no: (o) => need(o, 'ordered', 'hold'), go(o, x) { o.status = 'hold'; o.hold = { reason: x.reason, date: x.date }; log(o, 'hold', 'office', x.reason + ', expected ' + day(x.date) + (x.rem ? '. ' + x.rem : '')); } },
-  reject: { no: (o) => need(o, 'ordered', 'hold'), go(o, x) { o.status = 'rejected'; o.reason = x.reason; o.seen = false; log(o, 'rejected', 'office', x.reason + (x.rem ? '. ' + x.rem : '')); } },
+  reject: { no: (o) => need(o, 'ordered', 'hold'), go(o, x) { o.status = 'rejected'; o.reason = x.reason; o.seen = false; o.lenses.forEach((l) => { delete l.miss; if (l.sn) clear(l); }); log(o, 'rejected', 'office', x.reason + (x.rem ? '. ' + x.rem : '')); } },
   seen: { no: (o) => need(o, 'rejected'), go(o) { o.seen = true; } },
   cancel: { no: (o) => need(o, 'ordered', 'hold', 'confirmed'), go(o) { o.status = 'cancelled'; o.lenses.forEach((l) => { if (l.sn) clear(l); }); log(o, 'cancelled', 'sales'); } },
   /* The office stops an order that is billed but has not left yet */
@@ -275,7 +290,7 @@ export function create(d) {
 /* ---------- Who must act now on a lens that is out, and is it late? late: 0 on time, 1 soon, 2 late ---------- */
 export function duty(o, l) {
   const s = l.state, picker = l.collector || o.deliv, cons = isCons(o);
-  const [r, who, why] = s === 'packed' ? (o.status === 'invoiced' ? ['delivery', o.pack, 'Pack it'] : o.status === 'packed' ? ['delivery', o.deliv, 'Dispatch it'] : ['office', '', 'Finish billing'])
+  const [r, who, why] = s === 'packed' ? (o.status === 'hold' ? o.hold.ask ? ['sales', o.owner, 'Decide about the standby'] : ['office', '', 'Waits for the standby'] : o.status === 'invoiced' ? ['delivery', o.pack, 'Pack it'] : o.status === 'packed' ? ['delivery', o.deliv, 'Dispatch it'] : ['office', '', 'Finish billing'])
     : s === 'transit' ? (o.ship.method === 'hand' ? ['delivery', o.deliv, 'Deliver it'] : ['sales', o.owner, 'Confirm delivery'])
     : s === 'at' ? (l.kind === 'standby' && !l.informed ? ['office', '', 'Inform ' + o.owner] : ['sales', o.owner, l.follow ? 'Ask again on ' + day(l.follow) : 'Ask: used or not?'])
     : s === 'used' ? ['office', '', 'Bill it as ' + (l.as || 'commercial')] : s === 'collect' ? ['delivery', picker, 'Collect from hospital'] : s === 'collected' ? ['delivery', picker, 'Hand over to office'] : ['sales', o.owner, 'Sent back, not received yet'];
@@ -309,7 +324,7 @@ export const stepNo = (o) => { const i = STEPS.findIndex((s) => s[0] === (o.stat
 export function waiting(o) {
   const open = o.lenses.filter(isOpen).length;
   return ({
-    ordered: () => 'Office to confirm', hold: () => o.hold.reason + ', expected ' + day(o.hold.date), confirmed: () => 'Office to scan and bill',
+    ordered: () => 'Office to confirm', hold: () => o.hold.ask ? o.owner + ' to decide: no standby in stock' : o.hold.reason + ', expected ' + day(o.hold.date), confirmed: () => 'Office to scan and bill',
     invoiced: () => o.pack + (o.pack === o.deliv ? ' to pack and dispatch' : ' to pack'), packed: () => o.deliv + ' to dispatch',
     dispatched: () => o.ship.method === 'hand' ? o.deliv + ' to deliver' : o.owner + ' to confirm delivery',
     delivered: () => plural(open, 'lens') + ' still open' + (isCons(o) ? ', ' + leftText(o) : ''), closed: () => 'Every lens is closed', rejected: () => o.reason, cancelled: () => 'Stopped by ' + o.events.at(-1).who,

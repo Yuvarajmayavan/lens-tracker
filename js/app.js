@@ -72,7 +72,7 @@ const pickName = (name) => { if (L.busy) return; Object.assign(L, { name, pin: '
 const drawTo = (id) => { render(); if (id) document.querySelector(`#page .card .p[data-id="${CSS.escape(id)}"]`)?.closest('.acts').scrollIntoView({ block: 'nearest' }); };
 /* Saves a step that was tapped in the list, or in an open sheet, and shows what happened */
 function done(text, more, id) { save(); if ($('sheet').open) return finish(text, more, id); vt('list', () => drawTo(id)); toast(text, more); }
-const tap = (id, a, text, more) => { const o = find(id), why = run(o, a); if (!why && a === 'confirm' && OFFICE && o.isNew) addCustomer({ ...o.cust, by: o.owner }); done(why || text, why ? undefined : more, id); };
+const tap = (id, a, text, more) => { const o = find(id), why = run(o, a, { found: o.status === 'hold' }); if (!why && a === 'confirm' && OFFICE && o.isNew) addCustomer({ ...o.cust, by: o.owner }); done(why || text, why ? undefined : more, id); };
 const flash = (b, t) => { const x = b.lastChild, old = x.textContent; x.textContent = t; clearTimeout(flash.t); flash.t = setTimeout(() => { x.textContent = old; }, 2000); };
 const count = (i, b, by) => {
   const it = sh.draft().items[i], k = b.dataset.k, id = (k === 'sb' ? 's' : 'q') + i, f = $(id), v = Math.min(k === 'sb' ? +it.qty || 1 : +f.max, Math.max(+f.min, (+it[k] || 0) + by)); it[k] = f.value = v; mark(id, '');
@@ -98,7 +98,7 @@ const on = {
   /* office */
   confirm: (id) => tap(id, 'confirm', 'Confirmed. Now scan and bill', { label: 'Undo', go: () => on.unconfirm(id) }),
   unconfirm: (id) => { if (!canUnconfirm(find(id))) return toast('Boxes are already scanned, so this cannot be undone'); tap(id, 'unconfirm', 'Confirm undone'); },
-  hold: (id) => sh.reasonSheet(id, true), reject: (id) => sh.reasonSheet(id, false), stop: sh.stopSheet, assign: sh.assignSheet, inform: sh.informSheet, usedbill: sh.usedSheet, back: sh.scanBack,
+  hold: (id) => sh.reasonSheet(id, true), reject: (id) => sh.reasonSheet(id, false), stop: sh.stopSheet, sbyask: sh.sbyAsk, sbyans: sh.sbyAns, assign: sh.assignSheet, inform: sh.informSheet, usedbill: sh.usedSheet, back: sh.scanBack,
   bill: (id) => { const o = find(id); sh.billSheet(id); if (!o.lenses.some((l) => l.sn) && o.lenses.some((l) => l.power != null)) sh.scanBill(id); }, scanbill: sh.scanBill, unscan: sh.unscan, count: sh.countOvd, eye: answer, noask: () => $('ask').close(), askitem: sh.askItem,
   lenslist: sh.lensListSheet, addlens: sh.addLensSheet, droplens: sh.removeLens,
   /* delivery person */
@@ -141,7 +141,7 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'mine') { S.mine = t.checked; save(); render(); }
   if (t.name === 'oway') { d.way = t.value; sh.fitOrder(); } if (t.id === 'due') { d.due = t.value; sh.fitOrder(); if (t.value === 'pick') $('dt').focus(); }
   if (t.name === 'otype') { d.type = t.value; d.items.forEach((x, i) => mark('m' + i, '')); sh.fitOrder(); } if (t.name === 'oprice') { d.price = t.value; sh.fitOrder(); if (t.value === 'custom') $('customF').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } if (t.name === 'ogst') { d.gst = t.value === 'with'; sh.fitOrder(); }
-  if (t.name === 'method') sh.fitMethod(t.value); if (t.closest('#uses') || ['as', 'uprice', 'how'].includes(t.name)) sh.fitReply();
+  if (t.name === 'sby') sh.fitSby(t.value); if (t.name === 'method') sh.fitMethod(t.value); if (t.closest('#uses') || ['as', 'uprice', 'how'].includes(t.name)) sh.fitReply();
   if (t.id === 'rfile' && t.files[0]) { const f = t.files[0]; t.value = ''; $('rows').value = await f.text(); mark('rows', ''); touched(); }
   if (t.id === 'sfile' && t.files[0]) { const f = t.files[0]; t.value = ''; photoCode(f); }
   if (t.id === 'pfile' && t.files[0]) {

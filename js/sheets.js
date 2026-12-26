@@ -1,9 +1,9 @@
 /* Everything that opens from below: the history of an order, forms and the scan steps. */
 import {
   $, S, OFFICE, STAFF, ROLE, TYPES, HOLD, REJECT, STOP, METHODS, STEPS, FIRST_PIN, LIMIT, CHANGED, CAN, DAY, esc, me, role, now, iso, day, when, plural, and, span, srhT, no, find, allLenses, openLenses, save, run, create, look, team, canAssign, canUnconfirm, canStop,
-  ready, duty, isOpen, isBox, isCons, stepNo, waiting, evName, docKind, billUsed, customers, boxes, daysOut, daysLeft, leftText, finishBy, consOut, isLate, dueOn, wanted, readNames, useNames, hash,
+  ready, duty, isOpen, isBox, isCons, stepNo, waiting, evName, docKind, billUsed, customers, boxes, daysOut, daysLeft, leftText, finishBy, consOut, isLate, dueOn, wanted, noSby, missing, readNames, useNames, hash,
 } from './core.js';
-import { items, item, isOvd, pw, cy, full, short, modelNo, lensRows, addLenses, dropLens, readRows, sampleNo, findItem, codes } from './items.js';
+import { items, item, isOvd, pw, cy, full, short, brief, modelNo, lensRows, addLenses, dropLens, readRows, sampleNo, findItem, codes } from './items.js';
 import { thumb, fillPhotos, usage } from './photos.js';
 import { openScan, gotCode, say } from './scan.js';
 import {
@@ -45,12 +45,14 @@ function next(o) {
   if (r === 'sales' && o.owner === n) {
     if (s === 'rejected' && !o.seen) out.push(btn('again', 'Correct and order again', id, 'p big'));
     if (s === 'dispatched' && o.ship.method !== 'hand') out.push(btn('deliver', 'Mark delivered', id, 'p big'));
+    if (s === 'hold' && missing(o).length) out.push(btn('sbyans', o.hold.ask ? 'Decide about the standby' : 'Change answer', id, o.hold.ask ? 'p big' : 'big'));
     if (at) out.push(btn('reply', 'Used or not used?', id, 'p big'));
   }
   if (r === 'office') {
     if (s === 'ordered') out.push(btn('confirm', 'Confirm', id, 'p big', 'check'), btn('hold', 'Hold', id, 'big'), btn('reject', 'Reject', id, 'd big'));
     if (s === 'hold') out.push(btn('confirm', 'Stock is ready, confirm', id, 'p big'), btn('reject', 'Reject', id, 'd big'));
     if (s === 'confirmed') out.push(btn('bill', 'Scan and bill', id, 'p big', 'scan'));
+    if (['ordered', 'confirmed'].includes(s) && o.lenses.some(noSby)) out.push(btn('sbyask', 'No standby in stock', id, 'big'));
     ['commercial', 'sample'].filter((as) => o.lenses.some((l) => l.state === 'used' && (l.as || 'commercial') === as)).forEach((as) => out.push(btn('usedbill', as === 'sample' ? 'Bill used sample lens' : 'Bill used lens', id + '/' + as, 'p big', 'receipt')));
     if (o.lenses.some((l) => l.state === 'at' && l.kind === 'standby' && !l.informed)) out.push(btn('inform', 'Inform ' + esc(o.owner), id, 'p big', 'bell'));
     else if (at) out.push(btn('reply', 'Enter the hospital\'s reply', id, 'big'));
@@ -68,7 +70,7 @@ export function detail(id) {
   const o = find(id) || view.old.find((x) => x.uid === id); if (!o) return; const r = role(), last = o.events.at(-1), late = isLate(o), c = late ? 'stop' : tone(o), n = stepNo(o) + 1, stop = tone(o) === 'stop', acts = find(id) ? next(o) : '';
   const name = (k) => k === 'dispatched' && o.pack !== o.deliv ? 'Dispatched' : evName(o, k), main = [...STEPS.map((s) => s[0]), 'packed'];
   const line = (e, i) => {
-    const gap = i ? e.t - o.events[i - 1].t : 0, k = e.k, text = i ? e.note : lensText(o.lenses.map((l) => ({ ...l, sn: '' }))) + (wanted(o) ? '\n' + wanted(o) : '') + (o.note ? '\nNote: ' + o.note : ''), cls = k === 'closed' ? 'end' : ['rejected', 'cancelled', 'wrong'].includes(k) ? 'stop' : main.includes(k) ? 'main' : 'side';
+    const gap = i ? e.t - o.events[i - 1].t : 0, k = e.k, text = i ? e.note : lensText((o.was || o.lenses).map((l) => ({ ...l, sn: '' }))) + (wanted(o) ? '\n' + wanted(o) : '') + (o.note ? '\nNote: ' + o.note : ''), cls = k === 'closed' ? 'end' : ['rejected', 'cancelled', 'wrong'].includes(k) ? 'stop' : main.includes(k) ? 'main' : 'side';
     return `<li class="${cls}"><span class="dot">${icon(kindIcon(k, k === 'dispatched' ? o.ship?.method : ''))}</span><div class="tx"><b>${name(k)}</b><p><time datetime="${new Date(e.t).toISOString()}">${when(e.t)}</time>${e.who ? ', ' + esc(e.who) : ''}${gap > 6e4 ? `, after ${span(gap)}` : ''}</p>${text ? `<p class="nt">${esc(text)}</p>` : ''}<div class="pics">${pics(o, e)}</div></div></li>`;
   };
   const rest = stop ? [] : STEPS.slice(stepNo(o) + 1).map((s) => `<li class="todo"><span class="dot">${icon(kindIcon(s[0]))}</span><div class="tx"><b>${name(s[0])}</b></div></li>`), price = seesPrice(o);
@@ -217,6 +219,30 @@ export const reasonSheet = (id, hold) => { const o = find(id); orderForm(o, {
     step(c, hold ? 'hold' : 'reject', { reason: r, date: val('exp'), rem: val('rem') }, c.owner + ' will see this in his tasks');
   },
 }); };
+/* Office: the main lens is there, the standby is not. Only the salesperson can decide what to do then. */
+export const sbyAsk = (id) => { const o = find(id), ls = o.lenses.map((l, k) => [l, k]).filter(([l]) => noSby(l)); orderForm(o, {
+  title: 'No standby in stock',
+  body: `${ls.length > 1 ? `<fieldset class="pick" id="ms"><legend>Which one is not in stock?</legend>${ls.map(([l, k]) => `<label><input type="checkbox" name="ms" value="${k}" checked><span>${esc(full(l))}</span></label>`).join('')}${errP('ms')}</fieldset>` : `<p><b>${esc(full(ls[0][0]))}</b></p>`}
+    <p>${esc(o.owner)} gets an alert and decides: send without standby, change the standby power, or wait.</p>${field('exp', 'When can it come?', `<input type="date" id="exp" name="exp" min="${iso(now())}">`, { opt: true })}`,
+  foot: go('Ask ' + esc(o.owner)),
+  submit: (c) => { const k = ls.length > 1 ? [...$('ms').querySelectorAll(':checked')].map((x) => +x.value) : [ls[0][1]]; if (!check(['ms', k.length, 'Tick the lens that is not in stock.'], ['exp', !val('exp') || val('exp') >= iso(now()), 'This date is over.'])) return; step(c, 'sbyask', { k, date: val('exp') }, c.owner + ' decides now. The order waits'); },
+}); };
+/* Salesperson: the answer */
+export const sbyAns = (id) => { const o = find(id), ls = missing(o), one = ls.length === 1, way = (v, ic, t, s) => `<label><input type="radio" name="sby" value="${v}"><span class="av" aria-hidden="true">${icon(ic)}</span><span><b>${t}</b><small>${s}</small></span></label>`; orderForm(o, {
+  title: 'No standby in stock',
+  body: `<div class="info a"><p>Not in stock: <b>${esc(and(ls.map(brief)))}</b>${o.hold.exp ? '. It can come on ' + day(o.hold.exp) : ''}</p></div>${wishLine(o)}
+    <fieldset class="people" id="sby"><legend>What should the office do?</legend>${way('without', 'truck', 'Send without standby', 'The other lenses go now')}${way('change', 'lens', 'Change standby power', 'Another power goes as standby')}${way('wait', 'clock', 'Wait for standby', 'The full order waits')}${errP('sby')}</fieldset>
+    <p id="sbyW" hidden>First ask the doctor. The surgery then has no standby for this lens.</p>
+    <div class="sb2" id="sbyP" hidden>${ls.map((l, i) => { const x = item(l.i); return field('np' + i, one ? 'New standby power' : `New power for ${esc(brief(l))}`, powerPick('np' + i, l.power, 'Select', x)) + (x.cyl ? field('nc' + i, 'Cylinder', cylPick('nc' + i, l.cyl, 'Select', x)) : ''); }).join('')}</div>
+    <div class="sb2" id="sbyD" hidden>${field('until', 'Wait until', `<input type="date" id="until" name="until" min="${iso(now())}" value="${o.hold.exp && o.hold.exp >= iso(now()) ? o.hold.exp : iso(now() + DAY)}">`)}</div>`,
+  foot: go('Send answer to office'),
+  submit: (c) => {
+    const a = radio('sby'), p = ls.map((l, i) => [val('np' + i) === '' ? null : +val('np' + i), $('nc' + i) ? +val('nc' + i) || null : l.cyl ?? null]);
+    if (!check(['sby', !!a, 'Choose one.'], ...(a === 'change' ? ls.flatMap((l, i) => [['np' + i, p[i][0] !== null, 'Select the power.'], ['np' + i, p[i][0] !== l.power || (p[i][1] || 0) !== (l.cyl || 0), 'This one is not in stock. Choose another power.'], ...($('nc' + i) ? [['nc' + i, !!p[i][1], 'Select the cylinder.']] : [])]) : []), ['until', a !== 'wait' || val('until') >= iso(now()), 'Choose today or a later date.'])) return;
+    step(c, 'sbyans', { a, ...(a === 'change' && { p }), ...(a === 'wait' && { date: val('until') }) }, 'The office has your answer');
+  },
+}); };
+export const fitSby = (a) => { $('sbyW').hidden = a !== 'without'; $('sbyP').hidden = a !== 'change'; $('sbyD').hidden = a !== 'wait'; };
 export const stopSheet = (id) => { const o = find(id); orderForm(o, {
   title: 'Cancel this order?', body: `<p>${o.doc.kind} ${esc(o.doc.no)} is already made. Cancel it in SAP too. The boxes go back to stock.</p>${field('reason', 'Reason', `<select id="reason" name="reason" required><option value="">Select reason</option>${opts(STOP)}</select>`)}${field('rem', 'Remarks', input('rem'), { opt: true })}`, foot: go('Cancel order', 'd2'),
   submit: (c) => { const r = val('reason'); if (!check(['reason', !!r, 'Select a reason.'], ['rem', r !== 'Other' || val('rem'), 'Write the reason here.'])) return; step(c, 'stop', { reason: r, rem: val('rem') }, 'Order cancelled'); },
@@ -243,7 +269,7 @@ export function billSheet(id) {
   const o = find(id), left = o.lenses.filter((l) => !l.sn && !isOvd(l)).length, count = o.lenses.filter((l) => isOvd(l) && !l.ok).length;
   const rows = `<ul class="slots">${o.lenses.map((l, k) => slot(l, ready(l), isOvd(l) ? btn('count', l.ok ? 'Undo' : 'Counted', o.uid + '/' + k, l.ok ? '' : 'go', '', item(l.i).name) : l.sn ? btn('unscan', 'Undo', o.uid + '/' + l.sn, '', '', 'serial ' + l.sn) : '')).join('')}</ul>`, own = o.lenses.filter((l) => l.price != null);
   const price = o.type !== 'commercial' ? '' : own.length ? `<div class="info a">${own.filter((l, i, a) => a.findIndex((x) => full(x) === full(l) && x.price === l.price) === i).map((l) => `<p><b>${esc(short(l))}</b>: ${low(priceText(l))}, for 1</p>`).join('')}</div>` : '';
-  if (left) return sheet({ title: 'Scan and bill', sub: head(o), body: `${rows}<p class="mut sm">Scan all boxes first. Then make the ${docKind(o).toLowerCase()} for the same serial numbers.</p>`, foot: btn('scanbill', `Scan box, ${left} left`, o.uid, 'p w big', 'scan') });
+  if (left) return sheet({ title: 'Scan and bill', sub: head(o), body: `${rows}<p class="mut sm">Scan all boxes first. Then make the ${docKind(o).toLowerCase()} for the same serial numbers.</p>`, foot: btn('scanbill', `Scan box, ${left} left`, o.uid, 'p w big', 'scan') + (o.lenses.some(noSby) ? btn('sbyask', 'No standby in stock', o.uid, 'w') : '') });
   if (count) return sheet({ title: 'Scan and bill', sub: head(o), body: `${rows}<p class="mut sm">Count the OVD pieces, then tap Counted.</p>` });
   orderForm(o, {
     title: 'Scan and bill',
