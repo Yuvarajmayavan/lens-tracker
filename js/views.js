@@ -6,6 +6,7 @@ import {
 import { full, short, modelNo } from './items.js';
 import { icon, av, tag, btn, lensLine, lensList, groupLens, priceText, statusText, tone, ring, waited, lateTag, calm } from './ui.js';
 import { link, net, unsent, hello, login, saveLink } from './sync.js';
+import { alerts } from './alerts.js';
 
 export const wide = matchMedia('(min-width: 60rem)');
 
@@ -66,7 +67,8 @@ const lens = '<svg aria-hidden="true"><use href="#i-lens"/></svg>';
 function vTodo() {
   const t = tasks(role(), me()), work = t.some((g) => !g.wait);
   const quick = role() === 'office' ? `<button type="button" class="quick" data-a="back"><span class="qi">${icon('scan')}</span><span><b>Lens came back?</b><small>Scan the box to close it</small></span>${icon('chev')}</button>` : '';
-  return quick + (work ? '' : `<div class="empty${t.length ? ' low' : ''}">${t.length ? '' : lens}<b>${OFFICE && !S.e ? 'Loading the orders…' : 'Nothing to do now'}</b><p>${role() === 'sales' ? 'Tap New order when a hospital needs a lens.' : 'New work appears here by itself.'}</p></div>`) + (t.length ? `<div class="cols">${t.map(group).join('')}</div>` : '');
+  const ask = OFFICE && alerts() === 'off' && !link.later ? `<section class="card askon"><span class="qi">${icon('bell')}</span><div><h2>Turn on alerts</h2><p>You see new work at once, also when the app is closed.</p></div><div class="acts">${btn('alertson', 'Turn on', '', 'p')}${btn('alertslater', 'Not now')}</div></section>` : '';
+  return ask + quick + (work ? '' : `<div class="empty${t.length ? ' low' : ''}">${t.length ? '' : lens}<b>${OFFICE && !S.e ? 'Loading the orders…' : 'Nothing to do now'}</b><p>${role() === 'sales' ? 'Tap New order when a hospital needs a lens.' : 'New work appears here by itself.'}</p></div>`) + (t.length ? `<div class="cols">${t.map(group).join('')}</div>` : '');
 }
 
 /* ---------- Dashboard: numbers, search, and one line for every order ---------- */

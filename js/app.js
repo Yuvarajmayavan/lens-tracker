@@ -7,6 +7,7 @@ import { btn, form, mark, leave, stay, touched, finish, startSheet, startToast, 
 import { render, drawList, drawNet, pressKey, loadNames, countTasks, view, wide, L, extra } from './views.js';
 import { drawPick, picked, pickMore, pickFirst } from './pick.js';
 import { link, net, saveLink, readJoin, startSync, sync, touch, watchNet, unsent, ask, addCustomer } from './sync.js';
+import { alertsOn, alertsOff, alertsGone, checkAlerts } from './alerts.js';
 import * as sh from './sheets.js';
 
 /* ---------- Moving between screens. The back button returns to My tasks. ---------- */
@@ -27,11 +28,15 @@ addEventListener('popstate', (e) => {
   if (d) { history.pushState({ tab: S.tab }, ''); return d.id === 'sheet' ? leave() : d.id === 'scan' ? closeScan() : d.close(); }
   if (S.me) show(TABS.includes(e.state?.tab) ? e.state.tab : 'todo');
 });
-/* Shortcuts on the app icon: #new, #orders, #open. And the office link: #join=… */
+/* Shortcuts on the app icon: #new, #orders, #open. An alert opens #order=…, and the office link is #join=… */
 function shortcut() {
   if (join(location.href)) return; const h = location.hash.slice(1); if (!h || !S.me) return; history.replaceState(history.state, '', location.pathname);   // before login the wish stays in the address
-  if (dialogOpen()) return; if (h === 'new' && role() === 'sales') sh.newOrder(); else if (TABS.includes(h)) goTab(h);
+  if (dialogOpen()) return; if (h === 'new' && role() === 'sales') sh.newOrder(); else if (TABS.includes(h)) goTab(h); else if (h.startsWith('order=')) openOrder(h.slice(6));
 }
+/* From an alert: the order may still be on its way to this phone, so it opens after the next answer of the Sheet */
+let want = '';
+const openWant = () => { const uid = want; if (!uid || !S.me || dialogOpen() || !find(uid)) return false; want = ''; render(); sh.detail(uid); return true; };
+function openOrder(uid) { if (!S.me || dialogOpen()) return; want = uid; if (!OFFICE) return openWant(); touch(); sync(); setTimeout(openWant, 4000); }
 addEventListener('hashchange', shortcut);
 
 /* ---------- Demo or office app. The change starts the page new, so nothing of one gets into the other. ---------- */
@@ -53,7 +58,7 @@ function enter(who) {
 async function logout() {
   if (OFFICE) {
     if (unsent()) { await sync(); if (unsent()) return toast('Some steps are not sent yet. Connect to the internet, then log out', { label: 'OK', stay: true }); }
-    ask({ a: 'bye' }).catch(() => {}); saveLink({ ...link, t: '' });
+    ask({ a: 'bye' }).catch(() => {}); alertsGone(); saveLink({ ...link, t: '' });
   }
   L.role = role(); L.name = L.pin = L.one = ''; S.me = null; save(); touched(false); $('sheet').close(); hideToast();
   if (history.state?.tab) history.back(); vt('in', () => { render(); scrollTo(0, 0); }); if (OFFICE) loadNames();
@@ -99,6 +104,8 @@ const on = {
   closeview: () => $('view').close(), zin: () => zoomBy(1.5), zout: () => zoomBy(1 / 1.5),
   /* messages, app and demo */
   toastgo: runToast, install: () => install(), update: () => update(),
+  alertson: async (id, b) => { b.disabled = true; const r = await alertsOn(); done({ on: 'Alerts are on. New work shows on this phone', blocked: 'The phone blocks alerts. Allow notifications for this app in its settings', later: 'Alerts are still off', error: 'Alerts could not be turned on. Check the internet, then try again' }[r]); },
+  alertslater: () => { saveLink({ ...link, later: 1 }); vt('list', render); toast('You can turn on alerts later. Tap your name at the top'); }, alertsoff: async () => { await alertsOff(); finish('Alerts are off'); },
   skip: () => { S.skew += DAY; save(); sh.meSheet(); }, reset: sh.resetSheet, resetyes: () => { seed(); tidyPhotos(true); finish('The sample orders are back'); },
 };
 /* The second tap of a double tap would land on whatever has moved under the finger, so only keys and + - take it */
@@ -157,6 +164,7 @@ addEventListener('error', crash); addEventListener('unhandledrejection', crash);
 let tasksNow = 0, waiting = false;
 function news(n) {
   const s = $('placed'); if (s && $('sheet').open && n.numbered === s.dataset.id) sh.placed(s.dataset.id);
+  if (openWant()) { tasksNow = countTasks(role(), S.me.name); return; }
   if (!S.me || (!n.length && !n.lists && !n.own && !n.fresh && !n.first)) return; const now = countTasks(role(), S.me.name), more = now - tasksNow, had = tasksNow; tasksNow = now;
   if (dialogOpen() || document.activeElement?.id === 'find') { waiting = true; return; }
   if (n.length || n.fresh || n.first) vt('list', render); else render();
@@ -169,7 +177,7 @@ let wasOff = net.off;
 const netNow = () => { drawNet(); if (net.off === wasOff) return; wasOff = net.off; const s = $('placed'); if (s && $('sheet').open && !find(s.dataset.id)?.id) sh.placed(s.dataset.id); };
 watchNet({
   onNet: netNow, onNews: news, onProblem: (t) => { toast(t, { label: 'OK', stay: true }); },
-  onOut: () => { S.me = null; L.name = L.pin = L.one = ''; save(); if ($('sheet').open) { touched(false); $('sheet').close(); } render(); loadNames(); toast('Please log in again', { label: 'OK', stay: true }); },
+  onOut: () => { alertsGone(); S.me = null; L.name = L.pin = L.one = ''; save(); if ($('sheet').open) { touched(false); $('sheet').close(); } render(); loadNames(); toast('Please log in again', { label: 'OK', stay: true }); },
 });
 
 /* ---------- Installed app: works without internet and updates itself ---------- */
@@ -182,6 +190,7 @@ addEventListener('appinstalled', () => { asked = sh.app.install = null; if (!S.m
 extra.login = () => asked ? btn('install', 'Install app', '', '', 'install') : '';
 async function startWorker() {
   if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.addEventListener('message', (e) => { if (!OFFICE) return; if (e.data === 'news') { touch(); sync(); } else if (e.data?.open !== undefined) { if (e.data.open) openOrder(e.data.open); else goTab('todo'); } });
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (wantNew) location.reload(); });
   try {
     sw = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
@@ -196,5 +205,5 @@ if (!join(location.href)) {
   setOffice(!!link && !link.off); load(); if (!TABS.includes(S.tab)) S.tab = 'todo'; if (OFFICE && !link.t) S.me = null;
   if (S.tab !== 'todo' && !history.state?.tab) history.pushState({ tab: S.tab }, ''); else if (S.tab === 'todo' && history.state?.tab) history.replaceState(null, '');
   if (OFFICE) { tasksNow = S.me && S.e ? countTasks(role(), S.me.name) : -1; startSync(); }
-  render(); if (OFFICE && !S.me) loadNames(); shortcut(); startWorker(); later(tidyPhotos); if (S.me && role() !== 'sales') later(warmUp);
+  render(); if (OFFICE && !S.me) loadNames(); shortcut(); startWorker().then(() => { if (OFFICE) checkAlerts(); }); later(tidyPhotos); if (S.me && role() !== 'sales') later(warmUp);
 }

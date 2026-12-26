@@ -40,6 +40,7 @@ The sample boxes use made-up product numbers that start with 0952, which are kep
 | `js/scan.js`, `js/scan-worker.js` | Camera, photo and typed serial numbers |
 | `js/photos.js` | Photo storage and the full-screen photo |
 | `js/sync.js` | The connection to the office Sheet. Works later when there is no internet. |
+| `js/alerts.js` | Alerts for new work, also when the app is closed (office app only) |
 | `js/ui.js` | Shared parts: icons, form fields, messages, sheets, motion |
 | `js/app.js` | Start, taps, back button, updates |
 | `server/Code.gs` | The Google Apps Script that belongs to the office Sheet |
@@ -51,6 +52,10 @@ There is no build step. To try it on a computer: `python3 -m http.server`, then 
 ## Before every push
 
 Run `./release.sh`. It checks the file list and writes a new version number, so phones that have the app installed update themselves.
+
+## Alerts
+
+In the office app a person can turn on alerts. The office script wakes only the phones of the person who has to do the next step: a new order wakes the office, a billed order wakes the packer, and so on. Every morning it also reminds about consignments with 5 days or less. The push service of the browser gets an empty message. The phone then asks the office script for the text.
 
 ## The office Sheet
 

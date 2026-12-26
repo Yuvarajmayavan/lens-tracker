@@ -161,6 +161,7 @@ button,label,summary{touch-action:manipulation}button,summary{cursor:pointer;use
 .acts{position:relative;z-index:1;display:flex;gap:.5rem;flex-wrap:wrap;pointer-events:none}.acts>*{pointer-events:auto;flex:1 1 auto;min-width:0}.acts .p{flex:2 1 9rem}.card .acts{scroll-margin-block:1rem}
 .empty{display:grid;justify-items:center;gap:.375rem;text-align:center;padding:2.75rem 1.5rem;color:var(--mut)}.empty svg{width:8.5rem;height:8.5rem;color:light-dark(#b6c2f5,#3a4a86);--optic:light-dark(#fff3c4,#3c3a2a);margin-bottom:.5rem}.empty b{color:var(--ink);font-size:1.25rem}.empty.low{padding:1rem 1.5rem 1.5rem}
 
+.askon{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.25rem .875rem;align-items:center;margin-bottom:1rem}.askon h2{font-size:1.0625rem;font-weight:700;margin:0;padding:0}.askon p{color:var(--mut);font-size:.9375rem}.askon .acts{grid-column:1/-1;margin-top:.625rem}
 /* ---------- Dashboard ---------- */
 .tiles{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.875rem}
 .tiles button{flex:1 1 auto;min-width:min-content;display:grid;gap:.125rem;align-content:center;justify-items:start;min-height:4.5rem;padding:.625rem;border:0;border-radius:var(--r);background:var(--card);box-shadow:var(--shade);text-align:start;line-height:1.15;color:var(--mut);font-size:.8125rem;font-weight:600;overflow-wrap:normal}

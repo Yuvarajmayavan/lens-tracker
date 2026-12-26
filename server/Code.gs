@@ -1,7 +1,7 @@
 /* Lens tracking: the office data.
    This script belongs to one private Google Sheet. It answers the app on the staff phones and writes every order into the Sheet.
    There are no names and no keys in this file: they are in the Sheet and in its script settings. */
-var APP = 'https://yuvarajmayavan.github.io/lens-tracker/', VERSION = 1, DAY = 864e5, KEEP = 120;   // finished orders stay on the phones for this many days
+var APP = 'https://yuvarajmayavan.github.io/lens-tracker/', VERSION = 2, DAY = 864e5, KEEP = 120;   // finished orders stay on the phones for this many days
 
 /* The tabs of the Sheet. People may change Customers, Staff, Items and Boxes by hand. The app writes the others. */
 var TABS = {
@@ -15,7 +15,7 @@ var TABS = {
   Photos: ['id', 'file', 'order', 'what', 'by', 'time']
 };
 var LISTS = ['Customers', 'Staff', 'Items', 'Boxes'], DATES = { Orders: [2, 17, 18, 19, 20, 21], History: [1], Boxes: [8], Photos: [6] };
-var WORK = { sales: 'Sales', office: 'Office', delivery: 'Delivery' };
+var WIDE = { Orders: [80, 150, 100, 110, 230, 110, 330, 110, 110, 90, 200, 160, 100, 100, 90, 130, 150, 150, 100, 150, 150], History: [150, 80, 260, 170, 110, 430, 110], Customers: [90, 330, 130, 120], Staff: [170, 110], Items: [110, 260, 80, 70], Boxes: [140, 100, 70, 80, 70, 60, 110, 150, 60] };
 /* What each person may add to the history of an order */
 var MAY = {
   sales: ' ordered cancelled delivered used notused later sentback ',
@@ -48,6 +48,8 @@ function answer_(q) {
   if (q.a === 'photo') return photo_(q);
   if (q.a === 'photoadd') return photoAdd_(q, me, all, props);
   if (q.a === 'old') return { docs: old_(q, me) };
+  if (q.a === 'alert') return alert_(q, me, all, props);
+  if (q.a === 'news') return { news: news_(me.n) };
   if (q.a === 'pin') return pin_(q, me, all, props);
   if (q.a === 'resetpin') return resetPin_(q, me, props);
   if (q.a === 'link') return me.r === 'office' || me.r === 'sales' ? { link: link_(all) } : { error: 'may' };
@@ -116,13 +118,13 @@ function num_(v) { v = String(v == null ? '' : v).replace(/^'/, '').replace(',',
 /* ---------- Orders: a phone sends its changes and gets the changes of the others ---------- */
 function sync_(q, me, all, props) {
   var r = { now: Date.now(), e: +all.EPOCH || 1 }, fresh = q.e === r.e, v = fresh ? +q.v || 0 : 0;
-  var push = fresh ? (q.push || []).slice(0, 20) : [], boxes = q.boxes || [], cust = q.cust || [], lock = null, mine = {};
+  var push = fresh ? (q.push || []).slice(0, 20) : [], boxes = q.boxes || [], cust = q.cust || [], lock = null, mine = {}, tell = [];
   if (push.length || boxes.length || cust.length) {
     lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return { error: 'busy' };
   }
   try {
     if (lock) {
-      all = props.getProperties(); var c = { ver: +all.VER || 0, seq: +all.SEQ || 0, data: rows_('Data', 8), json: tab_('Data'), hist: [] };
+      all = props.getProperties(); var c = { ver: +all.VER || 0, seq: +all.SEQ || 0, data: rows_('Data', 8), json: tab_('Data'), hist: [], tell: tell };
       if (push.length) {
         r.push = push.map(function (p) { var x; try { x = put_(p, me, c); } catch (z) { console.error(z && z.stack || z); x = { no: 'The Sheet could not save this step: ' + String(z && z.message || z).slice(0, 120) }; } x.uid = p.uid; if (x.rev) mine[p.uid] = x.rev; return x; });
         if (c.hist.length) { var h = tab_('History'); h.getRange(h.getLastRow() + 1, 1, c.hist.length, 7).setValues(c.hist); }
@@ -138,6 +140,7 @@ function sync_(q, me, all, props) {
     if (r.lists.staff[me.r].indexOf(me.n) < 0) { props.deleteProperty('T:' + hash_(q.t)); return { error: 'login' }; }
   }
   if (v !== r.v || !fresh) r.docs = changed_(v, me, mine);
+  try { tell_(tell.concat(daily_(all, props)), hash_(q.t), all, props); } catch (x) { console.error(x && x.stack || x); }   // an alert that fails must not stop the order
   return r;
 }
 function changed_(v, me, mine) {
@@ -176,6 +179,7 @@ function put_(p, me, c) {
   tab_('Orders').getRange(orderLine_(doc.id, n), 1, 1, 21).setValues([row_(doc, p.row || {})]);
   doc.events.slice(cur ? cur.events.length : 0).forEach(function (e) { c.hist.push([new Date(e.t), doc.id, text_(doc.hospital), STEP[e.k] || e.k, text_(e.who || 'App'), text_(e.note), text_(e.photo && e.photo !== 'sample' ? 'Photo is coming ' + e.photo : '')]); });
   if (at < 0) c.data.push(line); else c.data[at] = line;
+  doc.events.slice(cur ? cur.events.length : 0).forEach(function (e) { work_(doc, e, me.n, c.tell); });
   return { rev: doc.rev, id: doc.id };
 }
 /* Somebody may have sorted the Orders tab, so the line is found by its order number */
@@ -258,6 +262,90 @@ function photo_(q) {
   return x.getResponseCode() === 200 ? { data: Utilities.base64Encode(x.getBlob().getBytes()) } : { error: 'none' };
 }
 
+/* ---------- Alerts: a phone is woken when its person has new work, also when the app is closed ----------
+   The push service of the browser gets only an empty message. The phone then asks this script for the text. */
+function work_(o, e, by, out) {
+  var h = o.hospital, say = function (to, title) { if (to && to !== by) out.push({ to: to, title: title, text: h, uid: o.uid }); }, ship = o.ship || {};
+  if (e.k === 'ordered') say('office', 'New order from ' + o.owner);
+  if (e.k === 'rejected') out.push({ to: o.owner, title: 'Order rejected: ' + o.reason, text: h, uid: o.uid });
+  if (e.k === 'hold') say(o.owner, 'Order on hold: ' + (o.hold ? o.hold.reason : ''));
+  if (e.k === 'invoiced' || (e.k === 'assigned' && o.status === 'invoiced')) say(o.pack, o.pack === o.deliv ? 'Pack and deliver' : 'Pack for ' + o.deliv);
+  if (e.k === 'packed') say(o.deliv, 'Packed, ready for you');
+  if (e.k === 'assigned' && o.status !== 'invoiced') say(o.deliv, 'New delivery for you');
+  if (e.k === 'dispatched' && ship.method !== 'hand') say(o.owner, ship.method === 'bus' ? 'Sent by bus, ' + ship.bus : 'Sent by courier, POD ' + ship.pod);
+  if (e.k === 'delivered') say(o.owner, o.type === 'consignment' ? 'Delivered. Finish it in 15 days' : 'Delivered');
+  if (e.k === 'informed') say(o.owner, 'Standby lens: used or not used?');
+  if (e.k === 'used') say('office', 'Used lens to bill');
+  if (e.k === 'sentback') say('office', 'A lens is coming back');
+  if (e.k === 'notused') o.lenses.filter(function (l) { return l.state === 'collect'; }).map(function (l) { return l.collector; }).filter(function (n, i, a) { return a.indexOf(n) === i; }).forEach(function (n) { say(n, 'Collect a lens'); });
+}
+/* Once a day, with the first request after 9 in the morning: consignments with 5 days or less */
+function daily_(all, props) {
+  var zone = 'Asia/Kolkata', now = new Date(), today = Utilities.formatDate(now, zone, 'yyyy-MM-dd'), out = [], at = []; if (all.DAY === today || +Utilities.formatDate(now, zone, 'H') < 9) return out;
+  props.setProperty('DAY', today); rows_('Data', 8).forEach(function (r, i) { if (!r[5]) at.push(i + 2); }); var noon = function (d) { return new Date(d + 'T12:00:00+05:30').getTime(); };
+  docs_(at, { r: 'office' }).forEach(function (o) {
+    if (o.type !== 'consignment' || !o.ship || !o.ship.t) return; var left = 15 - Math.round((noon(today) - noon(Utilities.formatDate(new Date(o.ship.t), zone, 'yyyy-MM-dd'))) / DAY); if (left > 5) return;
+    var has = function (s) { return o.lenses.some(function (l) { return l.state === s; }); }, t = left < 0 ? -left + (left === -1 ? ' day' : ' days') + ' late' : left === 0 ? 'Last day' : left + (left === 1 ? ' day left' : ' days left');
+    if (has('at')) out.push({ to: o.owner, title: t + ': used or not used?', text: o.hospital, uid: o.uid }); if (has('used')) out.push({ to: 'office', title: t + ': bill the used lens', text: o.hospital, uid: o.uid });
+  });
+  return out;
+}
+/* tell: [{to: a name or 'office', title, text, uid}] */
+function tell_(tell, from, all, props) {
+  if (!tell.length) return; var cache = CacheService.getScriptCache(), people = {}, reqs = [], keys = [];
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf('T:') !== 0 || k === 'T:' + from) return; var p = JSON.parse(all[k]); if (!p.p) return;
+    var mine = tell.filter(function (x) { return x.to === p.n || (x.to === 'office' && p.r === 'office'); }); if (!mine.length) return;
+    people[p.n] = mine; reqs.push({ url: p.p, method: 'post', payload: '', muteHttpExceptions: true, headers: { TTL: '86400', Urgency: 'high', Topic: 'work', Authorization: 'vapid t=' + pass_(p.p.split('/').slice(0, 3).join('/'), all) + ', k=' + all.VP } }); keys.push([k, p]);
+  });
+  if (!reqs.length) return;
+  Object.keys(people).forEach(function (n) { cache.put('N:' + n, JSON.stringify(news_(n).concat(people[n].map(function (x) { return { title: x.title, text: x.text, uid: x.uid, t: Date.now() }; })).slice(-5)), 21600); });
+  UrlFetchApp.fetchAll(reqs).forEach(function (r, i) { var c = r.getResponseCode(); if (c === 404 || c === 410) { delete keys[i][1].p; props.setProperty(keys[i][0], JSON.stringify(keys[i][1])); } else if (c > 299) console.error('push ' + c + ' ' + r.getContentText().slice(0, 200)); });
+}
+/* The texts of the last hour. They are kept for a while, because one person can have two phones. */
+function news_(n) { var a = JSON.parse(CacheService.getScriptCache().get('N:' + n) || '[]'); return a.filter(function (x) { return x.t > Date.now() - 36e5; }); }
+/* A phone turns its alerts on (ep: the address its browser gave) or off (ep: ''). Without ep it gets the public key. */
+function alert_(q, me, all, props) {
+  if (!all.VP) { var d = big_(hex_(sha_(random_() + random_()))) % (ec_().n - ec_().one) + ec_().one, p = times_(d); all.VD = long_(d); all.VP = web_(bytes_('04' + long_(p[0]) + long_(p[1]))); props.setProperties({ VD: all.VD, VP: all.VP }); }
+  if (typeof q.ep !== 'string') return { k: all.VP };
+  if (q.ep && !(q.ep.length < 1500 && /^https:\/\/([\w-]+\.)+(google\.com|googleapis\.com|mozilla\.com|windows\.com|apple\.com)\/[\w\/.:?=&%+~-]+$/.test(q.ep))) return { error: 'bad' };
+  var mine = 'T:' + hash_(q.t);
+  Object.keys(all).forEach(function (k) { if (k.indexOf('T:') !== 0) return; var x = JSON.parse(all[k]); if (k === mine ? x.p === (q.ep || undefined) : !q.ep || x.p !== q.ep) return; if (k === mine && q.ep) x.p = q.ep; else delete x.p; props.setProperty(k, JSON.stringify(x)); });
+  return { ok: true };
+}
+/* The signature that push services ask for (ES256). Apps Script has no function for it, so it is calculated here. */
+function sha_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8); }
+function hex_(b) { return b.map(function (x) { return ('0' + (x & 255).toString(16)).slice(-2); }).join(''); }
+function bytes_(h) { return h.match(/../g).map(function (x) { var n = parseInt(x, 16); return n > 127 ? n - 256 : n; }); }
+function web_(b) { return Utilities.base64EncodeWebSafe(b).replace(/=+$/, ''); }
+function big_(h) { return BigInt('0x' + h); }
+function long_(n) { return ('0'.repeat(64) + n.toString(16)).slice(-64); }
+var EC = null;
+function ec_() { return EC || (EC = { zero: BigInt(0), one: BigInt(1), p: big_('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff'), n: big_('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'),
+  x: big_('6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'), y: big_('4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5') }); }
+function mod_(a, m) { a %= m; return a < 0 ? a + m : a; }
+function inv_(a, m) { var c = ec_(), r = m, s = mod_(a, m), t = c.zero, u = c.one, q, x; while (s > 0) { q = r / s; x = r - q * s; r = s; s = x; x = t - q * u; t = u; u = x; } return mod_(t, m); }
+/* k times the base point of the curve P-256 */
+function times_(k) {
+  var c = ec_(), p = c.p, B = BigInt, two = B(2), three = B(3), four = B(4), eight = B(8), X = c.zero, Y = c.one, Z = c.zero;
+  k.toString(2).split('').forEach(function (bit) {
+    if (Z !== c.zero) { var d = Z * Z % p, g = Y * Y % p, b = X * g % p, a = three * (X - d) * (X + d) % p, X3 = mod_(a * a - eight * b, p), Z3 = mod_((Y + Z) * (Y + Z) - g - d, p); Y = mod_(a * (four * b - X3) - eight * g * g, p); X = X3; Z = Z3; }
+    if (bit === '0') return; if (Z === c.zero) { X = c.x; Y = c.y; Z = c.one; return; }
+    var zz = Z * Z % p, h = mod_(c.x * zz - X, p), r = mod_(c.y * Z * zz - Y, p), hh = h * h % p, hhh = h * hh % p, v = X * hh % p, x3 = mod_(r * r - hhh - two * v, p); Y = mod_(r * (v - x3) - Y * hhh, p); X = x3; Z = Z * h % p;
+  });
+  var i = inv_(Z, p), ii = i * i % p; return [X * ii % p, Y * ii * i % p];
+}
+function sign_(text, d) {
+  var n = ec_().n, z = big_(hex_(sha_(text))), k, r, s;
+  do { k = big_(hex_(sha_(random_() + random_()))) % n; r = k > 0 ? times_(k)[0] % n : ec_().zero; s = r > 0 ? mod_(inv_(k, n) * (z + r * d), n) : r; } while (!(s > 0));
+  return bytes_(long_(r) + long_(s));
+}
+/* The pass for one push service. It is made once in 6 hours. */
+function pass_(origin, all) {
+  var cache = CacheService.getScriptCache(), key = 'J:' + origin, t = cache.get(key); if (t) return t; var part = function (o) { return web_(Utilities.newBlob(JSON.stringify(o)).getBytes()); };
+  t = part({ typ: 'JWT', alg: 'ES256' }) + '.' + part({ aud: origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: APP }); t += '.' + web_(sign_(t, big_(all.VD))); cache.put(key, t, 21600); return t;
+}
+
 /* ---------- First start, the staff link and the menu in the Sheet ---------- */
 function setup() {
   var ss = SpreadsheetApp.getActiveSpreadsheet(), props = PropertiesService.getScriptProperties(), first = ss.getSheets()[0];
@@ -268,6 +356,8 @@ function setup() {
     s.getRange(2, 1, s.getMaxRows() - 1, h.length).setNumberFormat('@').setVerticalAlignment('top');
     (DATES[n] || []).forEach(function (k) { s.getRange(2, k, s.getMaxRows() - 1, 1).setNumberFormat(n === 'Orders' && k === 19 ? 'dd mmm yyyy' : 'dd mmm yyyy, h:mm am/pm'); });
     if (n === 'Data') s.getRange(2, 3, s.getMaxRows() - 1, 4).setNumberFormat('0');
+    (WIDE[n] || []).forEach(function (w, k) { s.setColumnWidth(k + 1, w); });
+    if (n === 'Staff') s.getRange(2, 2, s.getMaxRows() - 1, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['Sales', 'Office', 'Delivery'], true).build());
     if (n === 'Data' || n === 'Photos') s.hideSheet();
     if (n === 'Orders' || n === 'History') s.protect().setDescription('Written by the app').setWarningOnly(true);
   });

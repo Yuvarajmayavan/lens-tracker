@@ -12,6 +12,7 @@ import {
 import { openPick } from './pick.js';
 import { countTasks, seesPrice, view } from './views.js';
 import { link, net, unsent, ask } from './sync.js';
+import { alerts, iPhone } from './alerts.js';
 
 const head = (o) => `${no(o)}, ${esc(o.hospital)}`;
 /* A form for one order. If the order changed meanwhile, on another phone for example, nothing is saved. */
@@ -399,10 +400,10 @@ export function setPhoto(ref) {
 export const app = { version: 'dev', install: null, update: false };   // filled when the app starts
 const row = (a, ic, t, small, id = '') => `<li><button type="button" data-a="${a}" data-id="${id}">${icon(ic)}<span>${t}<small>${small}</small></span>${icon('chev')}</button></li>`;
 export function meSheet() {
-  const office = role() === 'office';
+  const office = role() === 'office', a = OFFICE && alerts(), bell = !a || (a === 'no' && !iPhone) ? '' : row(a === 'on' ? 'alertsoff' : a === 'off' ? 'alertson' : 'close', 'bell', a === 'on' ? 'Alerts are on' : 'Alerts are off', { on: 'New work shows also when the app is closed. Tap to turn off.', off: 'Tap to see new work at once, also when the app is closed', blocked: 'This phone blocks them. Open the settings of the app or browser, then Notifications, and allow them.', no: 'On an iPhone, first add the app to the Home Screen and open it there' }[a]);
   sheet({
     title: esc(me()), sub: ROLE[role()] + '. Every step you do is saved with your name, date and time.',
-    body: `<ul class="rows">${app.update ? row('update', 'install', 'New version ready', 'Tap to update. Your orders stay.') : ''}${OFFICE && role() !== 'delivery' ? row('invite', 'users', 'Add a phone', 'Send the office link to a staff member') : ''}${office ? row('lenslist', 'list', 'Lens list', lensRows().length ? plural(lensRows().length, 'product number') : 'Which product number is which lens') : ''}${OFFICE && office ? row('pins', 'key', 'Forgotten PIN', 'Let a person choose a new PIN') : ''}${row('pinform', 'key', 'Change my PIN', 'Four digits')}${app.install ? row('install', 'install', 'Install app', 'Opens from the home screen, also without internet') : ''}</ul>
+    body: `<ul class="rows">${app.update ? row('update', 'install', 'New version ready', 'Tap to update. Your orders stay.') : ''}${OFFICE && role() !== 'delivery' ? row('invite', 'users', 'Add a phone', 'Send the office link to a staff member') : ''}${office ? row('lenslist', 'list', 'Lens list', lensRows().length ? plural(lensRows().length, 'product number') : 'Which product number is which lens') : ''}${OFFICE && office ? row('pins', 'key', 'Forgotten PIN', 'Let a person choose a new PIN') : ''}${bell}${row('pinform', 'key', 'Change my PIN', 'Four digits')}${app.install ? row('install', 'install', 'Install app', 'Opens from the home screen, also without internet') : ''}</ul>
       <section><h2>${OFFICE ? 'More' : 'Demo tools'}</h2><ul class="rows">${OFFICE ? row('demo', 'eye', 'Open the demo', 'Sample orders to practise with. The office data stays safe.') : `${link ? row('office', 'cloudok', 'Open the office app', 'Back to the real orders') : ''}${row('skip', 'clock', 'Move the demo clock 1 day', 'Now ' + when(now()) + '. See what becomes late.')}${row('reset', 'reset', 'Reset the demo', 'Removes your test orders and photos')}`}</ul></section>
       <div class="mut sm"><p id="store">Checking the storage…</p><p>Version ${esc(app.version)}</p></div>`,
     foot: btn('logout', 'Log out', '', 'w big', 'out'),
