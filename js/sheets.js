@@ -1,13 +1,13 @@
 /* Everything that opens from below: the history of an order, forms and the scan steps. */
 import {
   $, S, OFFICE, STAFF, ROLE, TYPES, HOLD, REJECT, STOP, METHODS, STEPS, FIRST_PIN, LIMIT, CHANGED, CAN, DAY, esc, me, role, now, iso, day, when, plural, and, span, srhT, no, find, allLenses, openLenses, save, run, create, look, team, canAssign, canUnconfirm, canStop,
-  ready, duty, isOpen, isBox, isCons, stepNo, waiting, evName, docKind, billUsed, customers, boxes, daysOut, daysLeft, leftText, finishBy, consOut, isLate, readNames, useNames, hash,
+  ready, duty, isOpen, isBox, isCons, stepNo, waiting, evName, docKind, billUsed, customers, boxes, daysOut, daysLeft, leftText, finishBy, consOut, isLate, dueOn, wanted, readNames, useNames, hash,
 } from './core.js';
 import { items, item, isOvd, pw, cy, full, short, modelNo, lensRows, addLenses, dropLens, readRows, sampleNo, findItem, codes } from './items.js';
 import { thumb, fillPhotos, usage } from './photos.js';
 import { openScan, gotCode, say } from './scan.js';
 import {
-  icon, av, tag, btn, lensLine, lensList, lensText, priceText, kindIcon, tone, statusText, ring, lateTag, opts, errP, field, input, val, radio, seg, photoBox, pickField, mark, notWrong, check, sheet, finish, touched, form,
+  icon, av, tag, btn, lensLine, lensList, lensText, priceText, kindIcon, tone, statusText, ring, lateTag, wishLine, opts, errP, field, input, val, radio, seg, photoBox, pickField, mark, notWrong, check, sheet, finish, touched, form,
 } from './ui.js';
 import { openPick } from './pick.js';
 import { countTasks, seesPrice, view } from './views.js';
@@ -32,7 +32,7 @@ const code = 'autocapitalize="characters" autocorrect="off" spellcheck="false" r
 export const share = { text: '' };
 export const message = (o) => {
   const e = o.events.at(-1);
-  return `*${no(o)}* ${TYPES[o.type]} order by ${o.owner}${o.srh ? '\n' + srhT(o.srh) : ''}\n${o.hospital}\n${lensText(o.lenses)}\nStatus: ${statusText(o)}${['closed', 'cancelled'].includes(o.status) ? '' : ' (' + waiting(o) + ')'}${o.doc ? '\n' + o.doc.kind + ': ' + o.doc.no : ''}${o.ship ? '\n' + METHODS[o.ship.method] + (o.ship.pod ? ', POD ' + o.ship.pod : '') : ''}${consOut(o) ? '\nFinish by ' + day(finishBy(o)) : ''}\n${when(e.t)}${e.who ? ' by ' + e.who : ''}`;
+  return `*${no(o)}* ${TYPES[o.type]} order by ${o.owner}${o.srh ? '\n' + srhT(o.srh) : ''}\n${o.hospital}\n${lensText(o.lenses)}\nStatus: ${statusText(o)}${['closed', 'cancelled'].includes(o.status) ? '' : ' (' + waiting(o) + ')'}${o.doc ? '\n' + o.doc.kind + ': ' + o.doc.no : ''}${o.ship ? '\n' + METHODS[o.ship.method] + (o.ship.pod ? ', POD ' + o.ship.pod : '') : ''}${wanted(o) && dueOn(o) ? '\n' + wanted(o) : ''}${consOut(o) ? '\nFinish by ' + day(finishBy(o)) : ''}\n${when(e.t)}${e.who ? ' by ' + e.who : ''}`;
 };
 const shareRow = (txt, main) => { share.text = txt; return `<div class="acts"><a class="b ${main ? 'p' : ''}" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">${icon('chat')}Share on WhatsApp</a>${btn('copy', 'Copy', '', '', 'copy')}</div>`; };
 
@@ -68,7 +68,7 @@ export function detail(id) {
   const o = find(id) || view.old.find((x) => x.uid === id); if (!o) return; const r = role(), last = o.events.at(-1), late = isLate(o), c = late ? 'stop' : tone(o), n = stepNo(o) + 1, stop = tone(o) === 'stop', acts = find(id) ? next(o) : '';
   const name = (k) => k === 'dispatched' && o.pack !== o.deliv ? 'Dispatched' : evName(o, k), main = [...STEPS.map((s) => s[0]), 'packed'];
   const line = (e, i) => {
-    const gap = i ? e.t - o.events[i - 1].t : 0, k = e.k, text = i ? e.note : lensText(o.lenses.map((l) => ({ ...l, sn: '' }))) + (o.note ? '\nNote: ' + o.note : ''), cls = k === 'closed' ? 'end' : ['rejected', 'cancelled', 'wrong'].includes(k) ? 'stop' : main.includes(k) ? 'main' : 'side';
+    const gap = i ? e.t - o.events[i - 1].t : 0, k = e.k, text = i ? e.note : lensText(o.lenses.map((l) => ({ ...l, sn: '' }))) + (wanted(o) ? '\n' + wanted(o) : '') + (o.note ? '\nNote: ' + o.note : ''), cls = k === 'closed' ? 'end' : ['rejected', 'cancelled', 'wrong'].includes(k) ? 'stop' : main.includes(k) ? 'main' : 'side';
     return `<li class="${cls}"><span class="dot">${icon(kindIcon(k, k === 'dispatched' ? o.ship?.method : ''))}</span><div class="tx"><b>${name(k)}</b><p><time datetime="${new Date(e.t).toISOString()}">${when(e.t)}</time>${e.who ? ', ' + esc(e.who) : ''}${gap > 6e4 ? `, after ${span(gap)}` : ''}</p>${text ? `<p class="nt">${esc(text)}</p>` : ''}<div class="pics">${pics(o, e)}</div></div></li>`;
   };
   const rest = stop ? [] : STEPS.slice(stepNo(o) + 1).map((s) => `<li class="todo"><span class="dot">${icon(kindIcon(s[0]))}</span><div class="tx"><b>${name(s[0])}</b></div></li>`), price = seesPrice(o);
@@ -79,7 +79,7 @@ export function detail(id) {
   const scanned = o.lenses.some(ready), out = consOut(o), days15 = out ? `<div class="meter ${daysLeft(o) < 0 ? 'r' : daysLeft(o) <= LIMIT.soon ? 'a' : ''}"><p><b>${daysLeft(o) < 0 ? esc(leftText(o)) : daysOut(o) ? `Day ${daysOut(o)} of ${LIMIT.cons}` : 'Dispatched today'}</b><span>Finish by ${day(finishBy(o))}</span></p><progress max="${LIMIT.cons}" value="${Math.min(LIMIT.cons, daysOut(o))}" aria-label="Days since dispatch"></progress></div>` : '';
   sheet({
     title: esc(o.hospital), sub: `${no(o)}, ${TYPES[o.type].toLowerCase()} order by ${esc(o.owner)}${sap(o)}`,
-    body: `<div class="now ${c}">${ring(o, stop || tone(o) === 'wait' ? 1 : n, 'lg', stop ? 'Stopped' : `Step ${n} of 6`)}<div><b>${statusText(o)}</b><p>${esc(waiting(o))}</p>${['closed', 'cancelled', 'rejected'].includes(o.status) ? '' : `<p>${span(now() - last.t)} at this step</p>`}</div></div>${days15}
+    body: `<div class="now ${c}">${ring(o, stop || tone(o) === 'wait' ? 1 : n, 'lg', stop ? 'Stopped' : `Step ${n} of 6`)}<div><b>${statusText(o)}</b><p>${esc(waiting(o))}</p>${['closed', 'cancelled', 'rejected'].includes(o.status) ? '' : `<p>${span(now() - last.t)} at this step</p>`}</div></div>${wishLine(o)}${days15}
       ${o.type === 'sample' ? `<p>${tag(o.srh ? esc(srhT(o.srh)) : 'SRH number missing', o.srh ? '' : 'r')}</p>` : ''}
       <section><h2>Full history</h2><ol class="tl">${o.events.map(line).concat(rest).join('')}</ol></section>
       ${scanned ? `<section><h2>Lenses</h2><ul class="det">${o.lenses.map(lensRow).join('')}</ul></section>` : price && o.lenses.some((l) => l.price != null) ? `<section><h2>Price</h2>${lensList(o.lenses.filter((l) => l.price != null), true)}</section>` : ''}
@@ -101,13 +101,13 @@ const cylPick = (id, v, first, x, more = '') => `<select id="${id}" name="${id}"
 let D = null;                                   // the order being written, also saved as a draft
 export const draft = () => D;
 const line = () => ({ i: '', power: '', cyl: '', size: '', axis: '', qty: 1, price: '', sb: 1, sp: '', sc: '' });   // sb: standby lenses for this lens, sp and sc: their power and cylinder when they differ
-const blank = () => ({ type: 'commercial', srh: '', cust: null, isNew: false, nn: '', nc: '', items: [line()], price: 'default', gst: false, note: '', by: me() });
-export function newOrder() { D = S.draft?.by === me() && S.draft.items?.every((i) => 'i' in i) ? { ...S.draft, items: S.draft.items.map((i) => ({ ...line(), ...i })) } : blank(); orderSheet(); }
+const blank = () => ({ type: 'commercial', srh: '', cust: null, isNew: false, nn: '', nc: '', items: [line()], price: 'default', gst: false, way: '', due: '', dt: '', note: '', by: me() });
+export function newOrder() { D = S.draft?.by === me() && S.draft.items?.every((i) => 'i' in i) ? { ...blank(), ...S.draft, items: S.draft.items.map((i) => ({ ...line(), ...i })) } : blank(); orderSheet(); }
 export function orderAgain(id) {
   const o = find(id), m = new Map(); o.lenses.filter((l) => l.kind === 'order').forEach((l) => { const k = full(l) + l.price; m.has(k) ? m.get(k).qty++ : m.set(k, { ...line(), sb: 0, i: l.i, power: l.power ?? '', cyl: l.cyl || '', size: l.size || '', axis: l.axis || '', qty: l.n || 1, price: l.price ?? '' }); });
   const all = [...m.values()], own = all.some((i) => i.price !== '');
   o.lenses.filter((l) => l.kind === 'standby').forEach((l) => { const same = all.filter((i) => i.i === l.i && i.sb < i.qty), i = same.find((x) => x.power === l.power && (+x.cyl || 0) === (l.cyl || 0)) || same[0]; if (!i) return; i.sb++; if (l.power !== i.power) i.sp = l.power; if ((l.cyl || 0) !== (+i.cyl || 0)) i.sc = l.cyl; });
-  D = { ...blank(), type: o.type, srh: o.srh, cust: o.isNew ? null : o.cust, isNew: o.isNew, nn: o.isNew ? o.cust.name : '', nc: o.isNew ? o.cust.city : '', items: all, price: own ? 'custom' : 'default', gst: o.lenses.some((l) => l.gst), note: o.note, from: o.uid }; orderSheet();
+  D = { ...blank(), type: o.type, srh: o.srh, cust: o.isNew ? null : o.cust, isNew: o.isNew, nn: o.isNew ? o.cust.name : '', nc: o.isNew ? o.cust.city : '', items: all, price: own ? 'custom' : 'default', gst: o.lenses.some((l) => l.gst), way: o.way || '', due: o.due || '', note: o.note, from: o.uid }; orderSheet();
 }
 const itemText = (x) => x.kind === 'ovd' || x.sizes ? [x.name, x.small] : [x.id, x.name];
 const stepper = (id, v, min, max, d, i, k) => `<div class="step"><button type="button" data-a="less" data-id="${i}" data-k="${k}" aria-label="One less">${icon('minus')}</button><input id="${id}" name="${id}" ${d} type="number" inputmode="numeric" min="${min}" max="${max}" value="${esc(v)}" required><button type="button" data-a="more" data-id="${i}" data-k="${k}" aria-label="One more">${icon('plus')}</button></div>`;
@@ -129,7 +129,7 @@ const isLens = (i) => i.i && !isOvd(i);
 export function fitOrder() {
   const cons = D.type === 'consignment', sby = cons ? 0 : D.items.filter(isLens).reduce((a, i) => a + (+i.sb || 0), 0), lenses = D.items.filter(isLens).reduce((a, i) => a + (+i.qty || 0), 0), ovds = D.items.filter((i) => i.i && isOvd(i)).reduce((a, i) => a + (+i.qty || 0), 0), own = D.type === 'commercial' && D.price === 'custom';
   $('srhF').hidden = D.type !== 'sample'; $('nnF').hidden = $('ncF').hidden = !D.isNew; $('consT').hidden = !cons; $('priceF').hidden = D.type !== 'commercial';
-  $('customF').hidden = !own;
+  $('customF').hidden = !own; $('dtF').hidden = D.due !== 'pick';
   D.items.forEach((it, i) => {
     const x = item(it.i), name = it.i ? x.kind === 'ovd' ? x.name : short({ i: it.i, cyl: +it.cyl || null, size: it.size, power: it.power === '' ? null : +it.power }) : 'Item ' + (i + 1);
     if (x.coded) $('m' + i).querySelector('b').textContent = modelNo({ i: it.i, cyl: +it.cyl });   // HFYD becomes HFYD-10 with the cylinder
@@ -138,7 +138,12 @@ export function fitOrder() {
   });
   $('sum').textContent = and([lenses && plural(lenses, 'lens'), ovds && plural(ovds, 'OVD piece'), sby && sby + ' standby'].filter(Boolean)); S.draft = D; save();
 }
+/* The usual times, and "Pick date and time" for all others. A time that is over is not offered. */
+const at = (days, h) => { const d = new Date(now()); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, h).getTime(); };
+const dues = () => [[at(0, 13), 'Today, before 1 pm'], [at(0, 17), 'Today, before 5 pm'], [at(0, 20), 'Today, before 8 pm'], [at(1, 10), 'Tomorrow morning, before 10 am'], [at(1, 13), 'Tomorrow, before 1 pm'], [at(1, 17), 'Tomorrow, before 5 pm']].filter(([t]) => t > now() + 18e5);
+const local = (t) => iso(t) + 'T' + new Date(t).toTimeString().slice(0, 5), dueOf = () => D.due === 'pick' ? new Date(D.dt).getTime() : +D.due;
 function orderSheet() {
+  if (D.due && D.due !== 'pick' && !dues().some(([t]) => t === +D.due)) { if (+D.due > now()) D.dt = local(+D.due); D.due = +D.due > now() ? 'pick' : ''; }
   const c = D.isNew ? ['New customer', ''] : D.cust ? [D.cust.name, [D.cust.city, D.cust.code].filter(Boolean).join(', ')] : ['', ''];
   sheet({
     title: D.from ? 'Order again' : 'New order', sub: D.from ? 'Corrects ' + no(find(D.from) || {}) : '',
@@ -147,6 +152,9 @@ function orderSheet() {
       ${pickField('hos', 'Hospital or doctor', c[0], c[1], 'pickhos')}
       ${field('nn', 'Name of the new customer', input('nn', D.nn, 'required autocapitalize="words"'))}${field('nc', 'City', input('nc', D.nc, 'required autocapitalize="words"'))}
       <div><div class="lines" id="lines"></div><button type="button" class="lnk" data-a="addline">${icon('plus')}Add another item</button></div>
+      ${seg('oway', 'Preferred delivery', [['', 'Any'], ['hand', 'Hand'], ['bus', 'Bus'], ['courier', 'Courier']], D.way)}
+      ${field('due', 'Deliver before', `<select id="due" name="due"><option value="">No deadline</option>${opts([...dues(), ['pick', 'Pick date and time']], D.due)}</select>`)}
+      ${field('dt', 'Date and time', `<input id="dt" name="dt" type="datetime-local" min="${local(now())}" value="${esc(D.dt)}" required>`)}
       <div class="group3" id="priceF">${seg('oprice', 'Price', [['default', 'Default price'], ['custom', 'Custom price']], D.price)}
         <div class="group2" id="customF" hidden>${seg('ogst', 'The amount is', GST, D.gst ? 'with' : 'without')}<div class="sb2" id="prices"></div><p class="mut sm">Empty means default price.</p></div></div>
       <p class="mut sm" id="consT">Finish a consignment in ${LIMIT.cons} days from dispatch: bill every used lens and send back every unused lens.</p>
@@ -181,9 +189,11 @@ function placeOrder() {
   const srh = D.srh.trim().toUpperCase(), cons = D.type === 'consignment', own = D.type === 'commercial' && D.price === 'custom', nn = D.nn.trim().replace(/\s+/g, ' '), nc = D.nc.trim().replace(/\s+/g, ' ');
   if (!check(['srh', D.type !== 'sample' || srh.length >= 3, 'Enter the SRH number.'], ['hos', !!D.cust || D.isNew, 'Select the hospital.'], ['nn', !D.isNew || nn, 'Enter the name.'], ['nc', !D.isNew || nc, 'Enter the city.'],
     ...D.items.flatMap((i, n) => { const x = item(i.i), iol = i.i && x.kind !== 'ovd', max = iol ? 50 : 999; return [['m' + n, !!i.i, 'Select the lens or OVD.'], ['m' + n, !cons || iol, 'A consignment is only for lenses.'], ...(iol ? [['p' + n, i.power !== '', 'Select the power.']] : []), ...(iol && x.cyl ? [['c' + n, !!i.cyl, 'Select the cylinder.']] : []), ...(iol && x.sizes ? [['z' + n, !!i.size, 'Select the size.']] : []), ['q' + n, Number.isInteger(+i.qty) && +i.qty >= 1 && +i.qty <= max, `Enter 1 to ${max}.`], ...(iol && !cons ? [['s' + n, i.sb !== '' && Number.isInteger(+i.sb) && +i.sb >= 0 && +i.sb <= +i.qty, `Enter 0 to ${+i.qty || 1}.`]] : []), ['r' + n, !own || i.price === '' || money(i.price) > 0, 'Enter the price as a number.']]; }))) return;
+  const due = dueOf(), pick = D.due === 'pick', f0 = pick ? 'dt' : 'due';
+  if (!check([f0, !pick || due > 0, 'Choose the date and the time.'], [f0, !D.due || !(due <= now()), 'This time is over. Choose a later time.'], [f0, !D.due || !(due > now() + 60 * 864e5), 'Choose a date in the next 60 days.'])) return;
   if (own && D.items.every((i) => i.price === '')) return check(['r0', false, 'Enter the custom price, or choose Default price.']);
   const total = D.items.reduce((a, i) => a + (isOvd(i) ? 1 : +i.qty + (cons ? 0 : +i.sb)), 0); if (total > 60) return check(['q0', false, 'One order can have up to 60 boxes, with standby. Make two orders.']);
-  const o = create({ type: D.type, srh, cust: D.isNew ? { name: nn, city: nc } : D.cust, isNew: D.isNew, note: D.note.trim(), gst: D.gst,
+  const o = create({ type: D.type, srh, cust: D.isNew ? { name: nn, city: nc } : D.cust, isNew: D.isNew, note: D.note.trim(), gst: D.gst, way: D.way, due: due || 0,
     items: D.items.map((i) => ({ i: i.i, qty: +i.qty, power: isOvd(i) ? null : +i.power, cyl: item(i.i).cyl ? +i.cyl : null, size: i.size, axis: i.axis, price: own && i.price !== '' ? money(i.price) : null, sb: cons || isOvd(i) ? 0 : +i.sb, sp: i.sp === '' ? null : +i.sp, sc: item(i.i).cyl && i.sc ? +i.sc : null })) });
   const f = D.from && find(D.from); if (f && f.status === 'rejected') run(f, 'seen');
   const put = (k, ids) => { S.recent = { ...S.recent, [k]: [...new Set([...ids, ...(S.recent?.[k] || [])])].slice(0, 6) }; }; if (!o.isNew) put('cust', [keyOf(o.cust)]); put('item', D.items.map((i) => i.i));
@@ -305,8 +315,8 @@ function dispatchSheet(id) {
   const t = new Date(now() + 6 * 36e5), dt = iso(t) + 'T' + String(t.getHours()).padStart(2, '0') + ':00';
   orderForm(o, {
     title,
-    body: `${rows}${taken ? `<fieldset class="pick" id="got"><legend>From ${esc(o.pack)}</legend><label><input type="checkbox" id="gotc" name="gotc"><span>I counted and received ${boxes(o)}</span></label>${errP('got')}</fieldset>` : ''}
-      ${seg('method', 'How is it going?', [['hand', 'By hand', 'hand'], ['bus', 'By bus', 'bus'], ['courier', 'By courier', 'truck']], 'hand')}
+    body: `${wishLine(o)}${rows}${taken ? `<fieldset class="pick" id="got"><legend>From ${esc(o.pack)}</legend><label><input type="checkbox" id="gotc" name="gotc"><span>I counted and received ${boxes(o)}</span></label>${errP('got')}</fieldset>` : ''}
+      ${seg('method', 'How is it going?', [['hand', 'By hand', 'hand'], ['bus', 'By bus', 'bus'], ['courier', 'By courier', 'truck']], o.way || 'hand')}
       <p id="handT">You carry it to the hospital. There you mark it delivered with a photo of the signed copy.</p>
       <div class="sb2" id="busT" hidden>${field('bus', 'Bus name', input('bus', '', 'required'))}${field('contact', 'Driver or office contact', input('contact', '', 'type="tel" required'))}${field('arrive', 'Expected arrival', `<input id="arrive" name="arrive" type="datetime-local" value="${dt}" required>`)}</div>
       <div class="sb2" id="courierT" hidden>${field('courier', 'Courier', input('courier', 'Professional Courier', 'required'))}${field('pod', 'POD number', input('pod', '', code))}${field('link', 'Tracking link', input('link', '', 'type="url" inputmode="url" placeholder="https://" autocorrect="off" spellcheck="false"'), { opt: true })}</div>
@@ -318,7 +328,7 @@ function dispatchSheet(id) {
         ['courier', !cou || g.courier, 'Enter the courier name.'], ['pod', !cou || g.pod, 'Enter the POD number.'], ['link', !cou || !g.link || /^https:\/\//.test(g.link), 'The link must start with https://'], ['pfile', m === 'hand' || form.photo, bus ? 'Add a photo of the booking slip.' : 'Add a photo of the POD copy.'])) return;
       step(c, 'dispatch', { m: { method: m, ...g, photo: m === 'hand' ? '' : form.photo } }, m === 'hand' ? 'Dispatched. Mark it delivered at the hospital' : c.owner + ' will confirm the delivery');
     },
-  }); touched(!taken);
+  }); fitMethod(o.way || 'hand'); touched(!taken);
 }
 /* Shows the fields for hand, bus or courier */
 export function fitMethod(m) {

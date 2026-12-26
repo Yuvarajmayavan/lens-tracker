@@ -254,7 +254,7 @@ export function repeat(o, act) {
 export function create(d) {
   const o = {
     uid: OFFICE ? newId() : 'LT-' + String(S.seq++).padStart(4, '0'), id: '', rev: 0, type: d.type, srh: d.type === 'sample' ? d.srh : '', owner: AS ? AS.sales : me(),
-    hospital: place(d.cust), cust: { code: d.cust.code || '', name: d.cust.name, city: d.cust.city || '' }, isNew: !!d.isNew, note: d.note || '', pack: '', deliv: '', status: 'ordered', lenses: [], events: [],
+    hospital: place(d.cust), ...(d.way && { way: d.way }), ...(d.due && { due: d.due }), cust: { code: d.cust.code || '', name: d.cust.name, city: d.cust.city || '' }, isNew: !!d.isNew, note: d.note || '', pack: '', deliv: '', status: 'ordered', lenses: [], events: [],
   };
   if (!OFFICE) o.id = o.uid;
   const one = (kind, i, power, cyl) => ({ kind, i: i.i, power: power ?? null, cyl: cyl || null, ...(i.size && { size: i.size }), ...(i.axis && { axis: i.axis }), state: 'slot' });
@@ -267,7 +267,7 @@ export function create(d) {
     if (isOvd(i)) return; const first = d.standby && i === main;
     for (let n = i.sb ?? (first ? 1 : 0); n > 0; n--) o.lenses.push(one('standby', i, i.sp ?? (first ? d.standbyPower : null) ?? i.power, i.sc || (first && d.standbyCyl) || i.cyl));
   });
-  log(o, 'ordered', 'sales', [o.srh && srhT(o.srh), d.note].filter(Boolean).join('. ')); S.orders.unshift(o);
+  log(o, 'ordered', 'sales', [o.srh && srhT(o.srh), wanted(o), d.note].filter(Boolean).join('. ')); S.orders.unshift(o);
   if (OFFICE) { S.q[o.uid] = { base: 0, acts: [{ n: 'new', a: '', t: now() }] }; onStep(); }
   return o;
 }
@@ -281,6 +281,7 @@ export function duty(o, l) {
     : s === 'used' ? ['office', '', 'Bill it as ' + (l.as || 'commercial')] : s === 'collect' ? ['delivery', picker, 'Collect from hospital'] : s === 'collected' ? ['delivery', picker, 'Hand over to office'] : ['sales', o.owner, 'Sent back, not received yet'];
   const d = days(l.since); let late = d >= LIMIT.manager ? 2 : d >= LIMIT.remind ? 1 : 0;
   if (l.follow) late = l.follow < iso(now()) ? 2 : l.follow === iso(now()) ? 1 : 0;
+  if (dueLate(o)) late = 2;
   if (cons && o.ship) { const left = daysLeft(o); late = left < 0 ? 2 : left <= LIMIT.soon ? 1 : 0; }
   return { role: r, who, name: who || 'Office team', why, d, late, left: cons && o.ship ? leftText(o) : '' };
 }
@@ -288,7 +289,21 @@ export const isOpen = (l) => l.state !== 'closed' && l.state !== 'slot';
 export const openLenses = () => allLenses().filter((x) => isOpen(x.l)).map((x) => ({ ...x, u: duty(x.o, x.l) }));
 export const DONE = ['closed', 'rejected', 'cancelled'];
 /* Is the whole order late? It waits too long at one step, or one of its lenses is late. */
-export const isLate = (o) => !DONE.includes(o.status) && (o.status === 'hold' ? o.hold.date < iso(now()) : o.lenses.some((l) => isOpen(l) && duty(o, l).late === 2) || (['ordered', 'confirmed', 'invoiced', 'packed', 'dispatched'].includes(o.status) && !consOut(o) && days(o.events.at(-1).t) >= LIMIT.manager));
+/* The salesperson may ask for a way (hand, bus, courier) and for a time. The time counts until the hospital has the order. */
+const AHEAD = ['ordered', 'hold', 'confirmed', 'invoiced', 'packed', 'dispatched'], hour = (t) => new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(':00', '');
+export const dueOn = (o) => !!o.due && AHEAD.includes(o.status);
+export const dueLate = (o) => dueOn(o) && now() > o.due;
+export const byDue = (a, b) => (dueOn(a) ? a.due : 9e15) - (dueOn(b) ? b.due : 9e15);
+const dueText = (t) => { const d = iso(t); return (d === iso(now()) ? 'today' : d === iso(now() + DAY) ? 'tomorrow' : day(t)) + ', ' + hour(t); };
+/* [text, colour] for the cards, or nothing */
+export function wish(o) {
+  const way = o.way && !o.ship && AHEAD.includes(o.status) ? METHODS[o.way].toLowerCase() : '';
+  if (dueOn(o)) return [`Deliver before ${dueText(o.due)}${way && ', ' + way}`, dueLate(o) ? 'r' : o.due - now() < 3 * 36e5 ? 'a' : ''];
+  return way ? ['Send ' + way, ''] : null;
+}
+/* The same with the full date, for the history and for WhatsApp */
+export const wanted = (o) => [o.due && 'Deliver before ' + when(o.due), o.way && METHODS[o.way]].filter(Boolean).join(', ');
+export const isLate = (o) => !DONE.includes(o.status) && (dueLate(o) || (o.status === 'hold' ? o.hold.date < iso(now()) : o.lenses.some((l) => isOpen(l) && duty(o, l).late === 2) || (['ordered', 'confirmed', 'invoiced', 'packed', 'dispatched'].includes(o.status) && !consOut(o) && days(o.events.at(-1).t) >= LIMIT.manager)));
 export const stepNo = (o) => { const i = STEPS.findIndex((s) => s[0] === (o.status === 'packed' ? 'invoiced' : o.status)); return i < 0 ? 0 : i; };
 /* The one line that says what this order is waiting for */
 export function waiting(o) {

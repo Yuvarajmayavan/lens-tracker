@@ -100,6 +100,8 @@ button,label,summary{touch-action:manipulation}button,summary{cursor:pointer;use
 .seg:has(>:nth-child(2) :checked,>:nth-child(2)[aria-pressed=true]){--n:1}.seg:has(>:nth-child(3) :checked,>:nth-child(3)[aria-pressed=true]){--n:2}
 .seg>*{position:relative;display:flex;align-items:center;justify-content:center;gap:.4rem;min-height:3rem;padding:.25rem;border:0;border-radius:.8125rem;background:none;font-weight:650;font-size:min(.9688rem,4.1vw);color:var(--mut);cursor:pointer;text-align:center;line-height:1.15}
 .seg>:is(:has(:checked),[aria-pressed=true]){color:var(--ink)}.seg input{position:absolute;inset:0;opacity:0;cursor:pointer}.seg .i{width:1.25rem;height:1.25rem}.seg>:has(:focus-visible){outline:3px solid var(--blue);outline-offset:1px}
+.seg:has(>:nth-child(4) :checked){--n:3}
+.wish{display:flex;gap:.5rem;align-items:flex-start;font-weight:650;color:var(--ink);line-height:1.35}.wish .i{width:1.25rem;height:1.25rem;flex:none}.wish.a{color:var(--amb)}.wish.r{color:var(--red)}.orow .wish,td .wish{font-size:.875rem}.orow .wish .i,td .wish .i{width:1rem;height:1rem;margin-top:.1rem}
 .seg:not(:has(:checked,[aria-pressed=true]))::before{opacity:0}
 @media (prefers-color-scheme:dark){.seg::before{background:#35405f}}
 @media (forced-colors:active){.seg::before,.nav ul::before{border:2px solid Highlight}}

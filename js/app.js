@@ -125,7 +125,7 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.id === 'typed') { typed($('tsn').value); $('tsn').value = ''; } else if (e.target.id === 'askF') sh.saveAsk(); else form?.submit?.(); });
 
 /* ---------- Typing and choosing ---------- */
-const TEXT = ['nn', 'nc', 'note', 'srh'];
+const TEXT = ['nn', 'nc', 'note', 'srh', 'dt', 'due'];
 document.addEventListener('input', (e) => {
   const t = e.target, d = sh.draft(); if (t.id === 'find') { view.q = t.value; view.n = 40; drawList(); return; }
   if (t.id === 'pickQ') return drawPick();
@@ -139,6 +139,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', async (e) => {
   const t = e.target, d = sh.draft();
   if (t.id === 'mine') { S.mine = t.checked; save(); render(); }
+  if (t.name === 'oway') { d.way = t.value; sh.fitOrder(); } if (t.id === 'due') { d.due = t.value; sh.fitOrder(); if (t.value === 'pick') $('dt').focus(); }
   if (t.name === 'otype') { d.type = t.value; d.items.forEach((x, i) => mark('m' + i, '')); sh.fitOrder(); } if (t.name === 'oprice') { d.price = t.value; sh.fitOrder(); if (t.value === 'custom') $('customF').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } if (t.name === 'ogst') { d.gst = t.value === 'with'; sh.fitOrder(); }
   if (t.name === 'method') sh.fitMethod(t.value); if (t.closest('#uses') || ['as', 'uprice', 'how'].includes(t.name)) sh.fitReply();
   if (t.id === 'rfile' && t.files[0]) { const f = t.files[0]; t.value = ''; $('rows').value = await f.text(); mark('rows', ''); touched(); }

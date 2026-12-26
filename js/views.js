@@ -1,10 +1,10 @@
 /* The screens: login, my tasks, dashboard and open lenses. */
 import {
-  $, S, STAFF, ROLE, TYPES, METHODS, LIMIT, FIRST_PIN, DAY, STEPS, DONE, OFFICE, esc, ini, me, role, now, iso, day, when, plural, srhT, no, isCons, consOut, daysOut, daysLeft, leftText, finishBy, srhUsed, twin, boxes, ready, isLate,
+  $, S, STAFF, ROLE, TYPES, METHODS, LIMIT, FIRST_PIN, DAY, STEPS, DONE, OFFICE, esc, ini, me, role, now, iso, day, when, plural, srhT, no, isCons, consOut, daysOut, daysLeft, leftText, finishBy, srhUsed, twin, boxes, ready, isLate, byDue,
   openLenses, stepNo, waiting, evName, hash,
 } from './core.js';
 import { full, short, modelNo } from './items.js';
-import { icon, av, tag, btn, lensLine, lensList, groupLens, priceText, statusText, tone, ring, waited, lateTag, calm } from './ui.js';
+import { icon, av, tag, btn, lensLine, lensList, groupLens, priceText, statusText, tone, ring, waited, wishLine, lateTag, calm } from './ui.js';
 import { link, net, unsent, hello, login, saveLink } from './sync.js';
 import { alerts } from './alerts.js';
 
@@ -18,7 +18,7 @@ const byOrder = (l) => orders(l).map((o) => { const all = l.filter((x) => x.o ==
 const orders = (l) => [...new Set(l.map((x) => x.o))];
 /* A list of groups: {title, list, card}. Groups with wait are only for information and are not counted. */
 function tasks(r, n) {
-  const by = (s) => S.orders.filter((o) => o.status === s).reverse(), op = openLenses().sort((a, b) => a.l.since - b.l.since), g = [];
+  const by = (s) => S.orders.filter((o) => o.status === s).reverse().sort(byDue), op = openLenses().sort((a, b) => a.l.since - b.l.since), g = [];
   const add = (title, list, card, wait) => { if (list.length) g.push({ title, list, card, wait }); };
   const held = (o) => `${tag('On hold', 'a')}${esc(o.hold.reason)}, expected ${day(o.hold.date)}`, some = (o, s) => o.lenses.filter((l) => l.state === s);
   if (r === 'sales') {
@@ -61,7 +61,7 @@ const cardTop = (o, right) => `<div class="ch"><h3><button type="button" class="
 /* Prices are for the office and for the salesperson of the order */
 export const seesPrice = (o) => role() === 'office' || (role() === 'sales' && o.owner === me());
 const left = (o) => tag(leftText(o), daysLeft(o) < 0 ? 'r' : daysLeft(o) <= LIMIT.soon ? 'a' : '');
-const orderCard = (o, info, acts, c = '', ls = o.lenses) => `<li class="card" style="--k:${key('o-' + o.uid)}">${cardTop(o, consOut(o) ? left(o) : waited(o.events.at(-1).t))}${no(o)}, ${TYPES[o.type].toLowerCase()} order by ${esc(o.owner)}</p>${o.type === 'sample' ? tag(o.srh ? esc(srhT(o.srh)) : 'SRH number missing', o.srh ? '' : 'r') : ''}</div>${lensList(ls, seesPrice(o) && ls === o.lenses)}${info && `<p class="info ${c}">${info}</p>`}${acts && `<div class="acts">${acts}</div>`}</li>`;
+const orderCard = (o, info, acts, c = '', ls = o.lenses) => `<li class="card" style="--k:${key('o-' + o.uid)}">${cardTop(o, consOut(o) ? left(o) : waited(o.events.at(-1).t))}${no(o)}, ${TYPES[o.type].toLowerCase()} order by ${esc(o.owner)}</p>${o.type === 'sample' ? tag(o.srh ? esc(srhT(o.srh)) : 'SRH number missing', o.srh ? '' : 'r') : ''}</div>${wishLine(o)}${lensList(ls, seesPrice(o) && ls === o.lenses)}${info && `<p class="info ${c}">${info}</p>`}${acts && `<div class="acts">${acts}</div>`}</li>`;
 const lensCard = (x, acts, info = '') => `<li class="card" style="--k:${key('l-' + x.l.sn)}">${cardTop(x.o, lateTag(x.u))}${no(x.o)}, order by ${esc(x.o.owner)}</p></div>${(x.ls || [x.l]).map((l) => lensLine(l, 1, 'Serial ' + esc(l.sn))).join('')}${info && `<p class="info">${info}</p>`}${acts && `<div class="acts">${acts}</div>`}</li>`;
 const group = (g) => `<section class="group"><h2 style="--k:${key('h-' + g.title)}">${g.title} <span>${g.list.length}</span></h2><ul>${g.list.map(g.card).join('')}</ul></section>`;
 const lens = '<svg aria-hidden="true"><use href="#i-lens"/></svg>';
@@ -100,7 +100,7 @@ const cards = (l, w) => {
   return `<div class="olist">${l.map((o) => {
     const d = iso(o.events.at(-1).t), t = view.q || S.filter === 'cons' ? '' : d === today ? 'Today' : d === yest ? 'Yesterday' : 'Earlier', x = w(o), late = isLate(o), c = late ? 'stop' : tone(o);
     const head = !t || t === last ? '' : `<h2>${last = t}</h2>`;
-    return `${head}<button type="button" class="orow ${c}" data-a="open" data-id="${o.uid}">${ring(o, stepNo(o) + 1)}<span><b>${esc(o.hospital)}</b><span class="sm mut">${no(o)}, ${TYPES[o.type].toLowerCase()}, ${esc(what(o))}</span><span class="st">${statusText(o)}. <span>${esc(waiting(o))}</span></span>${x && !x[2] ? `<span class="sm">${esc((x[0] ? x[0] + ' ' : '') + x[1])}</span>` : ''}</span>${icon('chev')}</button>`;
+    return `${head}<button type="button" class="orow ${c}" data-a="open" data-id="${o.uid}">${ring(o, stepNo(o) + 1)}<span><b>${esc(o.hospital)}</b><span class="sm mut">${no(o)}, ${TYPES[o.type].toLowerCase()}, ${esc(what(o))}</span><span class="st">${statusText(o)}. <span>${esc(waiting(o))}</span></span>${wishLine(o).replace(/^<p|p>$/g, (m) => m.replace('p', 'span'))}${x && !x[2] ? `<span class="sm">${esc((x[0] ? x[0] + ' ' : '') + x[1])}</span>` : ''}</span>${icon('chev')}</button>`;
   }).join('')}</div>`;
 };
 /* On a computer: one row for each order, one column for each step */
@@ -108,7 +108,7 @@ const COLS = ['confirmed', 'invoiced', 'dispatched', 'delivered'];
 const cell = (o, k) => { const e = o.events.findLast((x) => x.k === k); return e ? `<time datetime="${new Date(e.t).toISOString()}">${when(e.t)}</time>${e.who ? `<small>${esc(e.who)}</small>` : ''}` : '<span class="mut">–</span>'; };
 const table = (l) => `<div class="tab" tabindex="0" role="region" aria-label="Orders, scroll to see all steps"><table><thead><tr><th scope="col">Order</th><th scope="col">Items</th><th scope="col">Now</th><th scope="col">Ordered</th>${COLS.map((k) => `<th scope="col">${k === 'invoiced' ? 'Billed' : k === 'dispatched' ? 'Dispatched' : STEPS.find((s) => s[0] === k)[1]}</th>`).join('')}</tr></thead><tbody>${l.map((o) => {
   const late = isLate(o), c = late ? 'r' : { done: 'g', wait: 'a', stop: 'r' }[tone(o)] || 'i2';
-  return `<tr><th scope="row"><button type="button" class="cover" data-a="open" data-id="${o.uid}">${esc(o.hospital)}</button><small>${no(o)}, ${TYPES[o.type].toLowerCase()}</small></th><td>${esc(what(o))}</td><td>${tag(statusText(o), c)}<small>${DONE.includes(o.status) ? when(o.events.at(-1).t) : esc(waiting(o))}</small></td><td>${cell(o, 'ordered')}</td>${COLS.map((k) => `<td>${cell(o, k)}${k === 'invoiced' && o.doc ? `<small>${esc(o.doc.kind + ' ' + o.doc.no)}</small>` : ''}</td>`).join('')}</tr>`;
+  return `<tr><th scope="row"><button type="button" class="cover" data-a="open" data-id="${o.uid}">${esc(o.hospital)}</button><small>${no(o)}, ${TYPES[o.type].toLowerCase()}</small></th><td>${esc(what(o))}</td><td>${tag(statusText(o), c)}<small>${DONE.includes(o.status) ? when(o.events.at(-1).t) : esc(waiting(o))}</small>${wishLine(o)}</td><td>${cell(o, 'ordered')}</td>${COLS.map((k) => `<td>${cell(o, k)}${k === 'invoiced' && o.doc ? `<small>${esc(o.doc.kind + ' ' + o.doc.no)}</small>` : ''}</td>`).join('')}</tr>`;
 }).join('')}</tbody></table></div>`;
 /* Marks the searched words without touching the text itself */
 function paint(q) {

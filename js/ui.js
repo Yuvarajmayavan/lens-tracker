@@ -1,5 +1,5 @@
 /* Parts that every screen uses: icons, lens lines, form fields, messages, sheets and motion. */
-import { $, esc, ini, span, days, nDays, now, evName, rupees, METHODS, LIMIT, OFFICE } from './core.js';
+import { $, esc, ini, span, days, nDays, now, evName, rupees, METHODS, LIMIT, OFFICE, wish } from './core.js';
 import { item, isOvd, modelNo, extras, full } from './items.js';
 import { fillPhotos } from './photos.js';
 
@@ -34,6 +34,9 @@ export const statusText = (o) => o.status === 'dispatched' ? 'Dispatched ' + MET
 export const ring = (o, n, c = '', label = '') => `<span class="ring ${c}" style="--v:${n}"${label ? '' : ' aria-hidden="true"'}><progress max="6" value="${n}"${label && ` aria-label="Progress" aria-valuetext="${esc(label)}"`}></progress>${icon(kindIcon(o.status, o.ship?.method))}</span>`;
 export const ago = (t) => { const m = now() - t; return m < 6e4 ? 'Just now' : span(m) + ' ago'; };
 export const waited = (t) => { const d = days(t); return d >= LIMIT.manager ? tag('Late, ' + nDays(d), 'r') : d >= LIMIT.remind ? tag(nDays(d), 'a') : `<time datetime="${new Date(t).toISOString()}">${ago(t)}</time>`; };
+/* What the salesperson asked for: before what time, and by hand, bus or courier */
+export const wishLine = (o) => { const w = wish(o); return w ? `<p class="wish ${w[1]}">${icon(o.due ? 'clock' : METHOD_ICON[o.way])}<span>${esc(w[0])}${w[1] === 'r' ? '. <b>Time is over</b>' : ''}</span></p>` : ''; };
+const METHOD_ICON = { hand: 'hand', bus: 'bus', courier: 'truck' };
 export const lateTag = (u) => u.left ? tag(u.left, u.late === 2 ? 'r' : u.late ? 'a' : '') : u.late === 2 ? tag('Late, ' + nDays(u.d), 'r') : u.late ? tag(nDays(u.d), 'a') : `<span class="sm mut">${u.d ? nDays(u.d) : 'Today'}</span>`;
 
 /* ---------- Form fields ---------- */

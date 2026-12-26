@@ -1,11 +1,11 @@
 /* Lens tracking: the office data.
    This script belongs to one private Google Sheet. It answers the app on the staff phones and writes every order into the Sheet.
    There are no names and no keys in this file: they are in the Sheet and in its script settings. */
-var APP = 'https://yuvarajmayavan.github.io/lens-tracker/', VERSION = 2, DAY = 864e5, KEEP = 30;   // finished orders stay on the phones for this many days
+var APP = 'https://yuvarajmayavan.github.io/lens-tracker/', VERSION = 3, DAY = 864e5, KEEP = 30;   // finished orders stay on the phones for this many days
 
 /* The tabs of the Sheet. People may change Customers, Staff, Items and Boxes by hand. The app writes the others. */
 var TABS = {
-  Orders: ['Order', 'Ordered on', 'Type', 'Salesperson', 'Hospital', 'City', 'Items', 'Price', 'SRH', 'Status', 'Waiting for', 'Invoice or challan', 'Packs', 'Delivers', 'Sent by', 'POD or bus', 'Dispatched', 'Delivered', 'Finish by', 'Closed', 'Last change'],
+  Orders: ['Order', 'Ordered on', 'Type', 'Salesperson', 'Hospital', 'City', 'Items', 'Price', 'SRH', 'Status', 'Waiting for', 'Invoice or challan', 'Packs', 'Delivers', 'Sent by', 'POD or bus', 'Dispatched', 'Delivered', 'Finish by', 'Closed', 'Last change', 'Deliver before', 'Preferred delivery'],
   History: ['Time', 'Order', 'Hospital', 'Step', 'Person', 'Note', 'Photo'],
   Customers: ['SAP code', 'Name', 'City', 'Salesperson'],
   Staff: ['Name', 'Work'],
@@ -14,8 +14,8 @@ var TABS = {
   Data: ['uid', 'id', 'rev', 'ver', 'last', 'done', 'serials', 'bills', 'json'],
   Photos: ['id', 'file', 'order', 'what', 'by', 'time']
 };
-var LISTS = ['Customers', 'Staff', 'Items', 'Boxes'], DATES = { Orders: [2, 17, 18, 19, 20, 21], History: [1], Boxes: [8], Photos: [6] };
-var WIDE = { Orders: [80, 150, 100, 110, 230, 110, 330, 110, 110, 90, 200, 160, 100, 100, 90, 130, 150, 150, 100, 150, 150], History: [150, 80, 260, 170, 110, 430, 110], Customers: [90, 330, 130, 120], Staff: [170, 110], Items: [110, 260, 80, 70], Boxes: [140, 100, 70, 80, 70, 60, 110, 150, 60] };
+var LISTS = ['Customers', 'Staff', 'Items', 'Boxes'], DATES = { Orders: [2, 17, 18, 19, 20, 21, 22], History: [1], Boxes: [8], Photos: [6] };
+var WIDE = { Orders: [80, 150, 100, 110, 230, 110, 330, 110, 110, 90, 200, 160, 100, 100, 90, 130, 150, 150, 100, 150, 150, 150, 130], History: [150, 80, 260, 170, 110, 430, 110], Customers: [90, 330, 130, 120], Staff: [170, 110], Items: [110, 260, 80, 70], Boxes: [140, 100, 70, 80, 70, 60, 110, 150, 60] };
 /* What each person may add to the history of an order */
 var MAY = {
   sales: ' ordered cancelled delivered used notused later sentback ',
@@ -176,11 +176,17 @@ function put_(p, me, c) {
   var last = doc.events[doc.events.length - 1].t, done = /^(closed|rejected|cancelled)$/.test(doc.status) ? 1 : 0;
   var line = [doc.uid, doc.id, doc.rev, ++c.ver, last, done, ' ' + live_(doc).join(' ') + ' ', '|' + bills_(doc).join('|').toLowerCase() + '|#' + doc.hospital.toLowerCase()], n = at < 0 ? c.data.length + 2 : at + 2;
   c.json.getRange(n, 1, 1, 9).setValues([[line[0], line[1], line[2], line[3], line[4], line[5], text_(line[6]), text_(line[7]), json]]);
-  tab_('Orders').getRange(orderLine_(doc.id, n), 1, 1, 21).setValues([row_(doc, p.row || {})]);
+  heads_(); tab_('Orders').getRange(orderLine_(doc.id, n), 1, 1, TABS.Orders.length).setValues([row_(doc, p.row || {})]);
   doc.events.slice(cur ? cur.events.length : 0).forEach(function (e) { c.hist.push([new Date(e.t), doc.id, text_(doc.hospital), STEP[e.k] || e.k, text_(e.who || 'App'), text_(e.note), text_(e.photo && e.photo !== 'sample' ? 'Photo is coming ' + e.photo : '')]); });
   if (at < 0) c.data.push(line); else c.data[at] = line;
   doc.events.slice(cur ? cur.events.length : 0).forEach(function (e) { work_(doc, e, me.n, c.tell); });
   return { rev: doc.rev, id: doc.id };
+}
+/* A Sheet from before these columns gets them with the next order */
+function heads_() {
+  var s = tab_('Orders'), n = TABS.Orders.length; if (s.getMaxColumns() < n) s.insertColumnsAfter(s.getMaxColumns(), n - s.getMaxColumns()); if (s.getRange(1, n).getValue()) return;
+  s.getRange(1, 22, 1, 2).setValues([TABS.Orders.slice(21)]).setFontWeight('bold').setBackground('#1238d6').setFontColor('#ffffff'); s.getRange(2, 22, s.getMaxRows() - 1, 2).setVerticalAlignment('top'); s.getRange(2, 22, s.getMaxRows() - 1, 1).setNumberFormat('dd mmm yyyy, h:mm am/pm');
+  s.setColumnWidth(22, 150); s.setColumnWidth(23, 130);
 }
 /* Somebody may have sorted the Orders tab, so the line is found by its order number */
 function orderLine_(id, guess) {
@@ -219,7 +225,7 @@ function row_(o, w) {
   var time = function (k) { for (var i = o.events.length - 1; i >= 0; i--) if (o.events[i].k === k) return new Date(o.events[i].t); return ''; }, sent = time('dispatched');
   var own = o.lenses.filter(function (l) { return l.price != null; }).map(function (l) { return l.price + (l.gst ? ' with GST' : ' without GST'); }).filter(function (p, i, a) { return a.indexOf(p) === i; });
   return [o.id, time('ordered'), text_(w.type), text_(o.owner), text_(o.cust && o.cust.name || o.hospital), text_(o.cust && o.cust.city), text_(w.items), o.type === 'sample' ? 'Sample' : own.length ? 'Custom: ' + own.join(', ') : 'Default', text_(o.srh), text_(w.status), text_(w.wait),
-    text_(bills_(o).join(', ')), text_(o.pack), text_(o.deliv), text_(w.sent), text_(w.ref), sent, time('delivered'), sent && o.type === 'consignment' ? new Date(+sent + 15 * DAY) : '', o.status === 'closed' ? time('closed') : '', new Date(o.events[o.events.length - 1].t)];
+    text_(bills_(o).join(', ')), text_(o.pack), text_(o.deliv), text_(w.sent), text_(w.ref), sent, time('delivered'), sent && o.type === 'consignment' ? new Date(+sent + 15 * DAY) : '', o.status === 'closed' ? time('closed') : '', new Date(o.events[o.events.length - 1].t), typeof o.due === 'number' ? new Date(o.due) : '', { hand: 'By hand', bus: 'By bus', courier: 'By courier' }[o.way] || ''];
 }
 function addLists_(boxes, cust, me) {
   if (boxes.length) {
@@ -265,7 +271,7 @@ function photo_(q) {
 /* ---------- Alerts: a phone is woken when its person has new work, also when the app is closed ----------
    The push service of the browser gets only an empty message. The phone then asks this script for the text. */
 function work_(o, e, by, out) {
-  var h = o.hospital, say = function (to, title) { if (to && to !== by) out.push({ to: to, title: title, text: h, uid: o.uid }); }, ship = o.ship || {};
+  var h = o.hospital + (typeof o.due === 'number' && /^(ordered|invoiced|assigned|packed)$/.test(e.k) ? ', before ' + Utilities.formatDate(new Date(o.due), 'Asia/Kolkata', 'd MMM, h:mm a') : ''), say = function (to, title) { if (to && to !== by) out.push({ to: to, title: title, text: h, uid: o.uid }); }, ship = o.ship || {};
   if (e.k === 'ordered') say('office', 'New order from ' + o.owner);
   if (e.k === 'rejected') out.push({ to: o.owner, title: 'Order rejected: ' + o.reason, text: h, uid: o.uid });
   if (e.k === 'hold') say(o.owner, 'Order on hold: ' + (o.hold ? o.hold.reason : ''));
