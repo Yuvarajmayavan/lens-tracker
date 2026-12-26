@@ -1,7 +1,7 @@
 /* Lens tracking: the office data.
    This script belongs to one private Google Sheet. It answers the app on the staff phones and writes every order into the Sheet.
    There are no names and no keys in this file: they are in the Sheet and in its script settings. */
-var APP = 'https://yuvarajmayavan.github.io/lens-tracker/', VERSION = 4, DAY = 864e5, KEEP = 30;   // finished orders stay on the phones for this many days
+var APP = 'https://yuvarajmayavan.github.io/lens-tracker/', VERSION = 5, DAY = 864e5, KEEP = 30;   // finished orders stay on the phones for this many days
 
 /* The tabs of the Sheet. People may change Customers, Staff, Items and Boxes by hand. The app writes the others. */
 var TABS = {
@@ -18,14 +18,14 @@ var LISTS = ['Customers', 'Staff', 'Items', 'Boxes'], DATES = { Orders: [2, 17, 
 var WIDE = { Orders: [80, 150, 100, 110, 230, 110, 330, 110, 110, 90, 200, 160, 100, 100, 90, 130, 150, 150, 100, 150, 150, 150, 130], History: [150, 80, 260, 170, 110, 430, 110], Customers: [90, 330, 130, 120], Staff: [170, 110], Items: [110, 260, 80, 70], Boxes: [140, 100, 70, 80, 70, 60, 110, 150, 60] };
 /* What each person may add to the history of an order */
 var MAY = {
-  sales: ' ordered cancelled delivered used notused later sentback ',
-  office: ' confirmed unconfirmed hold rejected cancelled invoiced assigned informed used notused later sentback usedbill back ',
+  sales: ' ordered sbyans cancelled delivered used notused later sentback ',
+  office: ' confirmed unconfirmed sbyask hold rejected cancelled invoiced assigned informed used notused later sentback usedbill back ',
   delivery: ' wrong packed dispatched delivered collected '
 };
 var STEP = {
   ordered: 'Ordered', confirmed: 'Confirmed', unconfirmed: 'Confirm undone', hold: 'On hold', rejected: 'Rejected', cancelled: 'Cancelled', invoiced: 'Invoice or challan made', assigned: 'Delivery person changed',
   wrong: 'Wrong box stopped', packed: 'Packed and handed over', dispatched: 'Dispatched', delivered: 'Delivered', informed: 'Salesperson informed', used: 'Used', notused: 'Not used', later: 'Not ready yet',
-  sentback: 'Sent back by hospital', collected: 'Collected from hospital', usedbill: 'Used lens billed', back: 'Back in office', closed: 'Closed'
+  sbyask: 'No standby in stock', sbyans: 'Answer about standby', sentback: 'Sent back by hospital', collected: 'Collected from hospital', usedbill: 'Used lens billed', back: 'Back in office', closed: 'Closed'
 };
 
 /* ---------- Requests from the phones ---------- */
@@ -205,7 +205,12 @@ function wrong_(cur, doc, me) {
     if (typeof e.t !== 'number' || e.t > Date.now() + 3e5) e.t = Date.now();
   }
   if (!cur) return me.r === 'sales' && doc.owner === me.n && doc.events[0].k === 'ordered' ? '' : NO;
-  return doc.owner !== cur.owner || doc.type !== cur.type || doc.hospital !== cur.hospital || doc.lenses.length !== cur.lenses.length ? 'This order is not complete.' : '';
+  return doc.owner !== cur.owner || doc.type !== cur.type || doc.hospital !== cur.hospital || !same_(cur, doc, was.length) ? 'This order is not complete.' : '';
+}
+/* The lenses of an order stay. Only the salesperson can take out a standby lens that was never scanned, with his answer about it. */
+function same_(cur, doc, n) {
+  if (doc.lenses.length === cur.lenses.length) return true; if (doc.lenses.length > cur.lenses.length || !doc.events.slice(n).some(function (e) { return e.k === 'sbyans'; })) return false;
+  var main = function (o) { return o.lenses.filter(function (l) { return l.kind !== 'standby' || l.sn; }).length; }; return main(doc) >= main(cur);
 }
 /* Serial numbers of boxes that are out, and all bill numbers. None of them may be in two orders. */
 function live_(o) { return o.lenses.filter(function (l) { return l.sn && !(l.state === 'closed' && (l.how === 'returned' || l.how === 'not sent')); }).map(function (l) { return l.sn; }); }
@@ -271,10 +276,12 @@ function photo_(q) {
 /* ---------- Alerts: a phone is woken when its person has new work, also when the app is closed ----------
    The push service of the browser gets only an empty message. The phone then asks this script for the text. */
 function work_(o, e, by, out) {
-  var h = o.hospital + (typeof o.due === 'number' && /^(ordered|invoiced|assigned|packed)$/.test(e.k) ? ', before ' + Utilities.formatDate(new Date(o.due), 'Asia/Kolkata', 'd MMM, h:mm a') : ''), say = function (to, title) { if (to && to !== by) out.push({ to: to, title: title, text: h, uid: o.uid }); }, ship = o.ship || {};
+  var h = o.hospital + (typeof o.due === 'number' && /^(ordered|invoiced|assigned|packed|sbyask)$/.test(e.k) ? ', before ' + Utilities.formatDate(new Date(o.due), 'Asia/Kolkata', 'd MMM, h:mm a') : ''), say = function (to, title) { if (to && to !== by) out.push({ to: to, title: title, text: h, uid: o.uid }); }, ship = o.ship || {};
   if (e.k === 'ordered') say('office', 'New order from ' + o.owner);
   if (e.k === 'rejected') out.push({ to: o.owner, title: 'Order rejected: ' + o.reason, text: h, uid: o.uid });
   if (e.k === 'hold') say(o.owner, 'Order on hold: ' + (o.hold ? o.hold.reason : ''));
+  if (e.k === 'sbyask') say(o.owner, 'No standby in stock. What to do?');
+  if (e.k === 'sbyans') say('office', o.status === 'hold' ? 'Wait for the standby' : o.sby || 'Answer about standby');
   if (e.k === 'invoiced' || (e.k === 'assigned' && o.status === 'invoiced')) say(o.pack, o.pack === o.deliv ? 'Pack and deliver' : 'Pack for ' + o.deliv);
   if (e.k === 'packed') say(o.deliv, 'Packed, ready for you');
   if (e.k === 'assigned' && o.status !== 'invoiced') say(o.deliv, 'New delivery for you');
@@ -302,9 +309,9 @@ function deadlines() {
   rows_('Data', 8).forEach(function (r, i) { if (!r[5]) at.push(i + 2); }); if (!at.length) return;
   docs_(at, { r: 'office' }).forEach(function (o) {
     if (typeof o.due !== 'number' || o.due - now > 39e5) return; if (told.indexOf(o.uid) >= 0) { open.push(o.uid); return; }
-    var hand = o.ship && o.ship.method === 'hand', turn = { ordered: ['office', 'confirm the order'], hold: ['office', 'order is on hold'], confirmed: ['office', 'scan and bill'], invoiced: [o.pack, 'pack it'], packed: [o.deliv, 'dispatch it'], dispatched: [hand ? o.deliv : '', 'deliver it'] }[o.status]; if (!turn) return;
+    var hand = o.ship && o.ship.method === 'hand', turn = { ordered: ['office', 'confirm the order'], hold: o.hold && o.hold.ask ? ['', ''] : ['office', 'order is on hold'], confirmed: ['office', 'scan and bill'], invoiced: [o.pack, 'pack it'], packed: [o.deliv, 'dispatch it'], dispatched: [hand ? o.deliv : '', 'deliver it'] }[o.status]; if (!turn) return;
     var min = Math.round((o.due - now) / 6e4), t = min <= 0 ? 'Time is over' : min >= 55 ? '1 hour left' : min + (min === 1 ? ' minute left' : ' minutes left'), say = function (to, what) { out.push({ to: to, title: t + ': ' + what, text: o.hospital + ', before ' + Utilities.formatDate(new Date(o.due), 'Asia/Kolkata', 'd MMM, h:mm a'), uid: o.uid }); };
-    if (turn[0]) say(turn[0], turn[1]); say(o.owner, 'not delivered yet'); fresh.push(o.uid);
+    if (turn[0]) say(turn[0], turn[1]); say(o.owner, o.hold && o.hold.ask ? 'decide about the standby' : 'not delivered yet'); fresh.push(o.uid);
   });
   tell_(out, '', all, props); var keep = JSON.stringify(open.concat(fresh).slice(-250)); if (keep !== (all.DUE || '[]')) props.setProperty('DUE', keep);
 }
