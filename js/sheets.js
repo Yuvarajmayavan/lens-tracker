@@ -3,7 +3,7 @@ import {
   $, S, OFFICE, STAFF, ROLE, TYPES, HOLD, REJECT, STOP, METHODS, STEPS, FIRST_PIN, LIMIT, CHANGED, CAN, DAY, esc, me, role, now, iso, day, when, plural, and, span, srhT, no, find, allLenses, openLenses, save, run, create, look, team, canAssign, canUnconfirm, canStop,
   ready, duty, isOpen, isBox, isCons, stepNo, waiting, evName, docKind, billUsed, customers, boxes, daysOut, daysLeft, leftText, finishBy, consOut, isLate, readNames, useNames, hash,
 } from './core.js';
-import { items, item, isOvd, pw, cy, full, short, lensRows, addLenses, dropLens, readRows, sampleNo, findItem, codes } from './items.js';
+import { items, item, isOvd, pw, cy, full, short, modelNo, lensRows, addLenses, dropLens, readRows, sampleNo, findItem, codes } from './items.js';
 import { thumb, fillPhotos, usage } from './photos.js';
 import { openScan, gotCode, say } from './scan.js';
 import {
@@ -95,7 +95,7 @@ const num = (v) => (v < 0 ? '\u2212' : '') + Math.abs(v).toFixed(1), range = (a,
 const POWERS = (x) => (x.to <= 10 ? [['\u22120.5 to \u221210', range(-10, -.5).reverse()], ['\u221210.5 to \u221225', range(x.from, -10.5).reverse()], ['0 and plus', range(0, x.to)]] : [['Most used', range(18, 25.5)], ['Lower', range(0, 17.5)], ['Higher', range(26, x.to)], ['Minus', range(x.from, -.5).reverse()]]).filter((g) => g[1].length);
 const GRID = globalThis.CSS?.supports('appearance', 'base-select');   // else the phone shows its own list
 const powerPick = (id, v, first, x, more = '') => `<select id="${id}" name="${id}" class="power${first === 'Select' ? '' : ' any'}" ${more}><option value="">${first}</option>${POWERS(x).map(([t, l]) => `<optgroup label="${t}">${GRID ? `<legend>${t}</legend>` : ''}${opts(l, v)}</optgroup>`).join('')}</select>`;
-const cylPick = (id, v, first, x, more = '') => `<select id="${id}" name="${id}" ${more}><option value="">${first}</option>${opts((x.cyl || []).map((c) => [c, cy(c) + (x.coded ? ', ' + x.no({ cyl: c }) : '')]), v)}</select>`;
+const cylPick = (id, v, first, x, more = '', codes) => `<select id="${id}" name="${id}" ${more}><option value="">${first}</option>${opts((x.cyl || []).map((c) => [c, cy(c) + (codes && x.coded ? ', ' + x.no({ cyl: c }) : '')]), v)}</select>`;
 let D = null;                                   // the order being written, also saved as a draft
 export const draft = () => D;
 const line = () => ({ i: '', power: '', cyl: '', size: '', axis: '', qty: 1, price: '' });
@@ -121,7 +121,7 @@ const mainLens = () => D.items.find((i) => i.i && !isOvd(i));
 export function fitOrder() {
   const cons = D.type === 'consignment', m = mainLens(), lenses = D.items.filter((i) => i.i && !isOvd(i)).reduce((a, i) => a + (+i.qty || 0), 0), ovds = D.items.filter((i) => i.i && isOvd(i)).reduce((a, i) => a + (+i.qty || 0), 0), own = D.type === 'commercial' && D.price === 'custom';
   $('srhF').hidden = D.type !== 'sample'; $('nnF').hidden = $('ncF').hidden = !D.isNew; $('stbyF').hidden = cons || !m; $('consT').hidden = !cons; $('spF').hidden = !D.standby; $('priceF').hidden = D.type !== 'commercial';
-  D.items.forEach((it, i) => { $('r' + i + 'F').hidden = !own; }); $('scF').hidden = !D.standby || !item(m?.i).cyl;
+  D.items.forEach((it, i) => { $('r' + i + 'F').hidden = !own; if (item(it.i).coded) $('m' + i).querySelector('b').textContent = modelNo({ i: it.i, cyl: +it.cyl }); });   // HFYD becomes HFYD-10 with the cylinder $('scF').hidden = !D.standby || !item(m?.i).cyl;
   $('sum').textContent = and([lenses && plural(lenses, 'lens'), ovds && plural(ovds, 'OVD piece'), m && D.standby && !cons && '1 standby'].filter(Boolean)); S.draft = D; save();
 }
 /* The standby fields follow the first lens */
@@ -260,7 +260,7 @@ export function askLens(o, what, p, pic) {
 function drawAsk() {
   const { isNew, p, list, a } = asked, x = item(a.i), on = !!a.i, d = $('ask');
   const body = isNew ? `<p>Read it from the box, not from the order. The app asks only once for each product number.</p>${pickField('am', 'Model number', ...(on ? itemText(x) : ['', '']), 'askitem')}
-      ${on ? `<div class="two">${x.sizes ? field('as', 'Size', `<select id="as" name="as" required><option value="">Select</option>${opts(x.sizes, a.size)}</select>`) : ''}${field('ap', 'Power', powerPick('ap', a.power, 'Select', x, 'required'))}${x.cyl ? field('ac', 'Cylinder', cylPick('ac', a.cyl, 'Select', x, 'required')) : ''}${x.axis ? field('aa', 'Axis', `<select id="aa" name="aa"><option value="">Not on the box</option>${opts(x.axis, a.axis)}</select>`) : ''}</div>` : ''}`
+      ${on ? `<div class="two">${x.sizes ? field('as', 'Size', `<select id="as" name="as" required><option value="">Select</option>${opts(x.sizes, a.size)}</select>`) : ''}${field('ap', 'Power', powerPick('ap', a.power, 'Select', x, 'required'))}${x.cyl ? field('ac', 'Cylinder', cylPick('ac', a.cyl, 'Select', x, 'required', true)) : ''}${x.axis ? field('aa', 'Axis', `<select id="aa" name="aa"><option value="">Not on the box</option>${opts(x.axis, a.axis)}</select>`) : ''}</div>` : ''}`
     : `<fieldset class="pick" id="ab"><legend>What does the front of the box say?</legend>${list.map((l, i) => `<label><input type="radio" name="ab" value="${i}">${lensLine({ ...l, kind: 'order' })}</label>`).join('')}<label><input type="radio" name="ab" value="no"><span>Something else</span></label>${errP('ab')}</fieldset>
       ${p.expiry ? '' : field('ae', 'Expiry on the box', '<input type="month" id="ae" name="ae" placeholder="2029-08" required>')}`;
   d.innerHTML = `<form class="sc" id="askF" novalidate aria-labelledby="askT"><header class="sh"><h1 id="askT" tabindex="-1" autofocus>${isNew ? 'Which lens is this?' : 'Check the box by eye'}</h1><p>${isNew ? 'Product number ' + esc(p.gtin) : 'Serial ' + esc(p.serial)}</p><button type="button" class="ib" data-a="noask" aria-label="Close">${icon('x')}</button></header><div class="sb">${body}</div><footer class="sf">${go('Save')}</footer></form>`;
