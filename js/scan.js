@@ -51,17 +51,19 @@ function pickCode(codes) {
   if (sns.length > 1) return { many: true };
   if (!sns.length) return null;
   const f = (k) => p.map((x) => x[k]).find((v) => v != null && v !== '');
-  return { serial: sns[0], power: f('power') ?? null, expiry: f('expiry') || '', lot: f('lot') || '' };
+  return { serial: sns[0], gtin: f('gtin') || '', power: f('power') ?? null, expiry: f('expiry') || '', lot: f('lot') || '' };
 }
 
 /* ---------- The scan screen ---------- */
 let since = 0, turn = 0;
 let job = null, stream = null, track = null, loop = 0, testing = 0, torch = false, camOff = '', lastSn = '', lastT = 0, holdT = 0, ac = null, slow = 0;
 const framed = (() => { try { return window.top !== window.self; } catch { return true; } })();
-/* o: {title, hint, slots() html, samples() list, onCode(code) result}
-   A result is {ok, text, warn, lens, done}. done runs after the screen has closed. */
+/* o: {title, hint, slots() html, samples() list, onCode(code) result, ask(what, code, photo)}
+   A result is {ok, text, warn, lens, done, ask}. done runs after the screen has closed. ask: a person must say what the code does not say. */
+let odd = null;                                 // the box that waits for such an answer
+export const answer = () => { if (odd) job.ask(...odd); };
 export function openScan(o) {
-  job = o; lastSn = ''; const d = $('scan');
+  job = o; lastSn = ''; odd = null; $('eyeB').hidden = true; const d = $('scan');
   $('scanT').textContent = o.title; $('hint').textContent = o.hint; $('smsg').className = 'msg'; $('smsg').textContent = ''; $('tsn').value = '';
   draw(); if (!d.open) d.showModal(); d.querySelector('.panel').scrollTop = 0;
   try { ac ||= new AudioContext(); ac.resume(); } catch { /* no sound */ }
@@ -114,10 +116,10 @@ function aimed(v) {
 async function step(st) {
   if (stream !== st) return; const v = $('vid');
   try {
-    if (v.readyState >= 2 && v.videoWidth && Date.now() > holdT) {
+    if (v.readyState >= 2 && v.videoWidth && Date.now() > holdT && !$('ask').open) {
       // Reads inside the frame. If that finds nothing for a while, every second look takes the whole picture.
       const all = Date.now() - since > 2500 && (turn ^= 1), p = pickCode(await detect(all ? resize(v, v.videoWidth, v.videoHeight, 1600) : aimed(v)));
-      if (p && !p.many && stream === st && (p.serial !== lastSn || Date.now() - lastT > 4000)) { lastSn = p.serial; lastT = since = Date.now(); holdT = lastT + 900; gotCode(p, resize(v, v.videoWidth, v.videoHeight, PHOTO.side)); }
+      if (p && !p.many && stream === st && !$('ask').open && (p.gtin + p.serial !== lastSn || Date.now() - lastT > 4000)) { lastSn = p.gtin + p.serial; lastT = since = Date.now(); holdT = lastT + 900; gotCode(p, resize(v, v.videoWidth, v.videoHeight, PHOTO.side)); }
       slow = 0;
     }
   } catch { if (++slow > 5) { closeCam(); note('The scanner stopped. Use "Take photo" or type the serial number.'); return; } }
@@ -134,18 +136,19 @@ function beep(ok) {
 export function say(r, quiet) {
   const m = $('smsg'); m.className = 'msg ' + (r.ok ? (r.warn ? 'warn' : 'ok') : 'bad'); m.textContent = r.text;
   if (quiet) return;
-  $('cam').dataset.r = r.ok ? 'ok' : 'bad'; clearTimeout(say.t); say.t = setTimeout(() => { $('cam').dataset.r = ''; }, 1200); beep(r.ok);
+  $('cam').dataset.r = r.ask ? '' : r.ok ? 'ok' : 'bad'; clearTimeout(say.t); say.t = setTimeout(() => { $('cam').dataset.r = ''; }, 1200); beep(r.ok && !r.ask);
 }
-export function gotCode(p, pic) {
+export function gotCode(p, pic, hand) {
   if (job.over) return;                         // the last box is done, the screen is closing
-  const r = job.onCode(p); say(r); save(); draw();
+  const r = job.onCode(p); odd = r.ask ? [r.ask, p, pic] : null; $('eyeB').hidden = r.ask !== 'eye'; say(r); save(); draw();
+  if (r.ask === 'new' || (r.ask && hand)) return answer();
   if (r.lens && pic) keepPhoto(pic).then((id) => { const x = allLenses().find((y) => y.l.sn === p.serial && y.l.state === 'packed'); if (x) { x.l.photo = id; save(); } }).catch(() => { say({ ok: true, warn: true, text: 'Serial ' + p.serial + ' is saved, but the photo is not. Storage is full or blocked.' }); });
   if (r.done) { job.over = true; setTimeout(() => { closeScan(); r.done(); }, r.warn ? 1900 : 900); }
 }
 /* What a person types, or what a USB scanner types: a serial number or the full code of the label */
 export function typed(v) {
   const p = IOLParser.parse(v.trim(), ''); if (p.kind === 'bad' || !p.serial) return say({ text: 'Enter the full serial number from the box.' });
-  gotCode({ serial: p.serial, power: p.power, expiry: p.expiry, lot: p.lot });
+  gotCode({ serial: p.serial, gtin: p.gtin, power: p.power, expiry: p.expiry, lot: p.lot }, null, true);
 }
 export async function photoCode(file) {
   say({ ok: true, warn: true, text: 'Reading the label…' }, true);

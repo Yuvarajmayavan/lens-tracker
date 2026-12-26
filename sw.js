@@ -1,9 +1,9 @@
 /* Keeps the app on the phone, so it opens at once and without internet.
    release.sh writes a new VERSION, and that makes every phone fetch the new files. */
-const VERSION = '2026.12.26-cc9f93', CACHE = 'lenstrack-' + VERSION;
+const VERSION = '2026.12.26-d3d0a5', CACHE = 'lenstrack-' + VERSION;
 const FILES = [
   './', 'app.css', 'parser.js', 'barcode-ponyfill.js', 'zxing_reader.wasm', 'manifest.webmanifest',
-  'js/app.js', 'js/core.js', 'js/photos.js', 'js/scan.js', 'js/scan-worker.js', 'js/sheets.js', 'js/ui.js', 'js/views.js',
+  'js/app.js', 'js/core.js', 'js/lenslist.js', 'js/photos.js', 'js/scan.js', 'js/scan-worker.js', 'js/sheets.js', 'js/ui.js', 'js/views.js',
   'fonts/hanken-grotesk.woff2', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 self.addEventListener('install', (e) => {

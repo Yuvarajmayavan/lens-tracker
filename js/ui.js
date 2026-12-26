@@ -1,5 +1,6 @@
 /* Parts that every screen uses: icons, lens lines, form fields, messages, sheets and motion. */
-import { $, esc, pw, ini, span, days, nDays, now, EV, METHODS, LIMIT } from './core.js';
+import { $, esc, ini, span, days, nDays, now, EV, METHODS, LIMIT } from './core.js';
+import { cy, full } from './lenslist.js';
 import { fillPhotos } from './photos.js';
 
 export const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -11,11 +12,11 @@ export const av = (n) => `<span class="av" aria-hidden="true">${esc(ini(n))}</sp
 export const tag = (t, c = '') => `<span class="tag ${c}">${t}</span>`;
 /* what: read by screen readers only, so ten "Confirm" buttons do not all sound the same */
 export const btn = (a, t, id = '', c = '', ic = '', what = '') => `<button type="button" class="b ${c}" data-a="${a}" data-id="${esc(id)}">${ic && icon(ic)}${t}${what && `<span class="vh"> ${esc(what)}</span>`}</button>`;
-export const groupLens = (ls) => { const m = new Map(); ls.forEach((l) => { const k = l.model + '|' + l.power + '|' + l.kind, g = m.get(k) || { ...l, n: 0 }; g.n++; m.set(k, g); }); return [...m.values()]; };
+export const groupLens = (ls) => { const m = new Map(); ls.forEach((l) => { const k = [l.model, l.power, l.cyl || 0, l.kind].join('|'), g = m.get(k) || { ...l, n: 0 }; g.n++; m.set(k, g); }); return [...m.values()]; };
 const disc = (l) => `<span class="disc${l.kind === 'standby' ? ' sby' : ''}">${(+l.power).toFixed(1)}</span>`;
-export const lensLine = (l, n = 1, small = '') => `<span class="lr">${disc(l)}<span class="ln"><b>${esc(l.model)}</b>${n > 1 ? `<em>× ${n}</em>` : ''}${l.kind === 'standby' ? tag('Standby', 'y') : ''}${small && `<small>${small}</small>`}</span></span>`;
+export const lensLine = (l, n = 1, small = '') => `<span class="lr">${disc(l)}<span class="ln"><b>${esc(l.model)}</b>${n > 1 ? `<em>× ${n}</em>` : ''}${l.kind === 'standby' ? tag('Standby', 'y') : ''}${l.cyl ? `<small class="cy">Cylinder ${cy(l.cyl)}</small>` : ''}${small && `<small>${small}</small>`}</span></span>`;
 export const lensList = (ls) => `<div class="lrs">${groupLens(ls).map((g) => lensLine(g, g.n)).join('')}</div>`;
-export const lensText = (ls, brk = '\n') => groupLens(ls).map((g) => g.n + ' × ' + g.model + ' ' + pw(g.power) + (g.kind === 'standby' ? ' standby' : '')).join(brk);
+export const lensText = (ls, brk = '\n') => groupLens(ls).map((g) => g.n + ' × ' + full(g) + (g.kind === 'standby' ? ' standby' : '')).join(brk);
 
 /* ---------- Status and time ---------- */
 const KIND = {
@@ -109,12 +110,12 @@ export function leave() {
   $('leave').querySelector('button').focus();
 }
 export const stay = () => { $('leave')?.remove(); $('sheet').querySelector('.sf')?.removeAttribute('hidden'); $('sheetT').focus(); };
-/* Closes the sheet after a step is saved, then the list moves and the message shows */
-export function finish(text, more) { after = text ? [text, more] : null; touched(false); $('sheet').close(); }
+/* Closes the sheet after a step is saved, then the list moves and the message shows. id: the order that must stay in view. */
+export function finish(text, more, id) { after = text ? [text, more, id] : null; touched(false); $('sheet').close(); }
 export function startSheet(draw) {
   const d = $('sheet'); let id = null, y = 0, t = 0, dy = 0, wait = 0;
   d.addEventListener('cancel', (e) => { if (e.target === d && form?.typed) { e.preventDefault(); leave(); } });
-  d.addEventListener('close', () => { form = null; clearTimeout(wait); wait = setTimeout(() => { vt('list', draw); if (after) toast(...after); after = null; }, calm.matches ? 0 : 230); });
+  d.addEventListener('close', () => { form = null; clearTimeout(wait); wait = setTimeout(() => { const [text, more, id] = after || []; after = null; vt('list', () => draw(id)); if (text) toast(text, more); }, calm.matches ? 0 : 230); });
   // Safari has no closedby yet, so a tap beside a sheet that is only for reading closes it here
   if (!('closedBy' in HTMLDialogElement.prototype)) d.addEventListener('click', (e) => { const r = d.getBoundingClientRect(); if (e.target === d && !form?.submit && (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right)) d.close(); });
   // Pull the top of the sheet down to close it

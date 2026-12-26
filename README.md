@@ -9,16 +9,25 @@ All orders, hospitals and names in this code are samples. Real staff names are t
 ## Who does what
 
 - **Sales** places the order (commercial, sample or consignment), confirms bus and courier deliveries, and answers whether a standby lens was used.
-- **Office** confirms, holds or rejects it, scans every box, adds the bill number and chooses who packs and who delivers.
+- **Office** confirms, holds or rejects it, scans the front code of every box, adds the bill number and chooses who packs and who delivers. A box with a wrong lens name, power or cylinder is stopped.
 - **Delivery** scans every box again before packing. A box from another order is stopped. Then hand, bus or courier, with a photo.
 
-Sample orders need an SRH number. The first PIN for everyone is 1234.
+Sample orders need an SRH number. Toric lenses need a cylinder. The first PIN for everyone is 1234.
+
+## How the app knows the lens name
+
+The square code on the **front** of a box has a product number, the expiry, the LOT and the serial number. It has no lens name. So the app keeps a **Lens list**: product number, lens name, power, cylinder. The office pastes it from Excel (tap your name, then Lens list). When a product number is not in the list, the app asks once: "Which lens is this?"
+
+The code on the **back** has only serial, power, LOT and expiry. If the front code cannot be read, the office checks the name by eye, and the timeline says so. After the office step only the serial number is compared, so both codes work.
+
+The sample boxes use made-up product numbers that start with 0952, which are kept free for examples.
 
 ## Files
 
 | File | What it has |
 | --- | --- |
-| `js/core.js` | Lists (hospitals, models, reasons, day limits), saved data and all rules for an order. No screen code. |
+| `js/core.js` | Lists (hospitals, reasons, day limits), saved data and all rules for an order. No screen code. |
+| `js/lenslist.js` | Lens names, cylinder steps, and which product number is which lens |
 | `js/views.js` | Login, My tasks, Orders and Open lenses |
 | `js/sheets.js` | Order details, all forms and the scan steps |
 | `js/scan.js`, `js/scan-worker.js` | Camera, photo and typed serial numbers |

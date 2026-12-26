@@ -1,7 +1,8 @@
 /* Starts the app: taps, typing, the back button, saving between windows and updates. */
 import { $, S, KEY, DAY, find, role, act, save, load, refresh, seed, watchAlarm, alarm } from './core.js';
 import { keepPhoto, resize, tidyPhotos, openPhoto, zoomBy, startViewer, PHOTO } from './photos.js';
-import { warmUp, startCam, zoomCam, flipTorch, closeCam, closeScan, resumeCam, typed, gotCode, photoCode } from './scan.js';
+import { warmUp, startCam, zoomCam, flipTorch, closeCam, closeScan, resumeCam, typed, gotCode, answer, photoCode } from './scan.js';
+import { LKEY, readLenses } from './lenslist.js';
 import { btn, form, mark, leave, stay, touched, finish, startSheet, startToast, toast, hideToast, runToast, vt, dialogOpen, later } from './ui.js';
 import { render, drawList, pressKey, view, L, extra } from './views.js';
 import * as sh from './sheets.js';
@@ -44,8 +45,10 @@ function logout() {
 const pickName = (name) => { Object.assign(L, { name, pin: '' }); vt('pin', () => { render(); scrollTo(0, 0); $(name ? 'pinT' : 'namesT').focus({ preventScroll: true }); }); };
 
 /* ---------- Taps ---------- */
+/* The next button of this order must not stay under the message at the bottom of the screen */
+const drawTo = (id) => { render(); if (id) document.querySelector(`#page .card .p[data-id="${id}"]`)?.closest('.acts').scrollIntoView({ block: 'nearest' }); };
 /* Saves a step that was tapped in the list, or in an open sheet, and shows what happened */
-function done(text, more) { save(); if ($('sheet').open) return finish(text, more); vt('list', render); toast(text, more); }
+function done(text, more, id) { save(); if ($('sheet').open) return finish(text, more, id); vt('list', () => drawTo(id)); toast(text, more); }
 const is = (o, ...s) => o && s.includes(o.status);
 const say = (b, t) => { const x = b.lastChild, old = x.textContent; x.textContent = t; clearTimeout(say.t); say.t = setTimeout(() => { x.textContent = old; }, 2000); };
 const count = (i, by) => { const d = sh.draft(), v = Math.min(50, Math.max(1, (+d.items[i].qty || 0) + by)); d.items[i].qty = v; $('q' + i).value = v; mark('q' + i, ''); sh.fitOrder(); };
@@ -63,10 +66,11 @@ const on = {
   delline: (i) => { sh.draft().items.splice(+i, 1); sh.drawLines(); $('lines').querySelector('select').focus(); }, less: (i) => count(i, -1), more: (i) => count(i, 1),
   cancel: sh.cancelSheet, cancelyes: sh.cancelOrder, reply: sh.replySheet, deliver: sh.deliverSheet,
   /* office */
-  confirm: (id) => { const o = find(id); if (!is(o, 'ordered', 'hold')) return render(); act.confirm(o); done('Confirmed. Now scan and bill', { label: 'Undo', go: () => on.unconfirm(id) }); },
+  confirm: (id) => { const o = find(id); if (!is(o, 'ordered', 'hold')) return render(); act.confirm(o); done('Confirmed. Now scan and bill', { label: 'Undo', go: () => on.unconfirm(id) }, id); },
   unconfirm: (id) => { const o = find(id); if (!act.canUnconfirm(o)) return toast('Boxes are already scanned, so this cannot be undone'); act.unconfirm(o); done('Confirm undone'); },
   hold: (id) => sh.reasonSheet(id, true), reject: (id) => sh.reasonSheet(id, false), assign: sh.assignSheet, inform: sh.informSheet, usedbill: sh.usedSheet, back: sh.scanBack,
-  bill: (id) => { sh.billSheet(id); if (!find(id).lenses.some((l) => l.sn)) sh.scanBill(id); }, scanbill: sh.scanBill, unscan: sh.unscan,
+  bill: (id) => { sh.billSheet(id); if (!find(id).lenses.some((l) => l.sn)) sh.scanBill(id); }, scanbill: sh.scanBill, unscan: sh.unscan, eye: answer, noask: () => $('ask').close(),
+  lenslist: sh.lensListSheet, addlens: sh.addLensSheet, droplens: sh.removeLens, clearlens: sh.clearLensSheet, clearlensyes: sh.clearList,
   /* delivery person */
   dispatch: sh.startDispatch, scandisp: sh.scanDispatch, collect: sh.scanCollect,
   /* scanner and photos */
@@ -85,21 +89,23 @@ document.addEventListener('keydown', (e) => {
   // The power list is a grid, so left and right move too
   if (/^Arrow(Left|Right)$/.test(e.key) && e.target.matches?.('.power option')) { const o = [...e.target.closest('select').options], x = o[o.indexOf(e.target) + (e.key === 'ArrowRight' ? 1 : -1)]; if (x) { e.preventDefault(); x.focus(); } }
 });
-document.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.id === 'typed') { typed($('tsn').value); $('tsn').value = ''; } else form?.submit?.(); });
+document.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.id === 'typed') { typed($('tsn').value); $('tsn').value = ''; } else if (e.target.id === 'askF') sh.saveAsk(); else form?.submit?.(); });
 
 /* ---------- Typing and choosing ---------- */
 document.addEventListener('input', (e) => {
   const t = e.target, d = sh.draft(); if (t.id === 'find') { view.q = t.value; drawList(); return; }
+  if (t.closest('#ask')) { mark(t.closest('fieldset')?.id || t.id, ''); sh.fitAsk(); return; }
   if (!t.closest('#sheet')) return;
   mark(t.closest('fieldset')?.id || t.id, '');
   if (!d) return touched();                     // an order is saved while it is written, so it needs no warning
-  if (t.dataset.line) d.items[+t.dataset.line][t.dataset.k] = t.value; else if (['other', 'area', 'note', 'sp', 'srh'].includes(t.id)) d[t.id] = t.value;
+  if (t.dataset.line) d.items[+t.dataset.line][t.dataset.k] = t.value; else if (['other', 'area', 'note', 'sp', 'sc', 'srh'].includes(t.id)) d[t.id] = t.value;
   sh.fitOrder();
 });
 document.addEventListener('change', async (e) => {
   const t = e.target, d = sh.draft();
   if (t.name === 'otype') { d.type = t.value; sh.fitOrder(); } if (t.id === 'hos') { d.hospital = t.value; sh.fitOrder(); if (t.value === 'other') $('other').focus(); } if (t.id === 'stby') { d.standby = t.checked; sh.fitOrder(); }
   if (t.name === 'method') sh.fitMethod(t.value); if (t.name === 'rk') sh.fitReply(t.value);
+  if (t.id === 'rfile' && t.files[0]) { const f = t.files[0]; t.value = ''; $('rows').value = await f.text(); mark('rows', ''); touched(); }
   if (t.id === 'sfile' && t.files[0]) { const f = t.files[0]; t.value = ''; photoCode(f); }
   if (t.id === 'pfile' && t.files[0]) {
     const f = t.files[0], open = form; t.value = ''; let b;
@@ -112,12 +118,12 @@ document.addEventListener('change', async (e) => {
 /* ---------- Saving, other windows and time ---------- */
 const quiet = () => !dialogOpen() && document.activeElement?.id !== 'find' && !L.name;
 const sync = () => { if (refresh() && !dialogOpen()) render(); };
-addEventListener('storage', (e) => { if (e.key === KEY) sync(); });
+addEventListener('storage', (e) => { if (e.key === KEY) sync(); if (e.key === LKEY) readLenses(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) closeCam(); else { resumeCam(); if (refresh() || quiet()) { if (!dialogOpen()) render(); } sw?.update().catch(() => {}); } });
 setInterval(() => { if (!document.hidden && quiet()) render(); }, 60000);
 $('scan').addEventListener('close', () => { closeCam(); if (!$('sheet').open) vt('list', render); });
 $('sheet').addEventListener('close', sh.endDraft);
-startSheet(render); startToast(); startViewer();
+startSheet(drawTo); startToast(); startViewer();
 watchAlarm((t) => { $('full').textContent = t; $('full').hidden = !t; });
 const crash = (e) => { const x = e.reason || e.error; if (!x || /Abort|InvalidState/.test(x.name)) return; alarm('crash', 'Something went wrong on this screen. Your saved orders are safe. Close the app and open it again.'); };
 addEventListener('error', crash); addEventListener('unhandledrejection', crash);

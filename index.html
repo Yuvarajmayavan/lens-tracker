@@ -10,13 +10,14 @@
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#1238d6">
 <meta name="text-scale" content="scale">
-<meta name="app-version" content="2026.12.26-cc9f93">
+<meta name="app-version" content="2026.12.26-d3d0a5">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">
 <link rel="modulepreload" href="js/core.js">
+<link rel="modulepreload" href="js/lenslist.js">
 <link rel="modulepreload" href="js/ui.js">
 <link rel="modulepreload" href="js/photos.js">
 <link rel="modulepreload" href="js/scan.js">
@@ -105,6 +106,7 @@
   </div>
   <div class="panel">
     <div class="msg" id="smsg" role="status"></div>
+    <button type="button" class="b" id="eyeB" data-a="eye" hidden>The front code cannot be read</button>
     <ul id="slots" tabindex="0" aria-label="Boxes for this order"></ul>
     <p class="mut" id="hint"></p>
     <details class="more" id="samplebox"><summary>Cannot scan? Other ways</summary><div class="ways">
@@ -113,6 +115,8 @@
       <div class="demo"><p>No box with you? Use a sample box</p><div id="samples"></div></div></div></details>
   </div>
 </dialog>
+
+<dialog id="ask" class="sheet" aria-labelledby="askT"></dialog>
 
 <dialog id="view" aria-labelledby="vname">
   <header><h1 id="vname"></h1><button type="button" class="ib" data-a="closeview" aria-label="Close photo"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></header>

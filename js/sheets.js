@@ -1,10 +1,11 @@
 /* Everything that opens from below: order details, forms and the scan steps. */
 import {
-  $, S, STAFF, ROLE, HOSPITALS, MODELS, TYPES, HOLD, REJECT, METHODS, STEPS, EV, FIRST_PIN, esc, pw, me, role, now, iso, day, when, plural, span, srhT, find, allLenses, openLenses, log, save, act, duty,
-  isOpen, stepNo, waitingText, readNames, useNames, hash,
+  $, S, STAFF, ROLE, HOSPITALS, TYPES, HOLD, REJECT, METHODS, STEPS, EV, FIRST_PIN, esc, pw, me, role, now, iso, day, when, plural, span, srhT, find, allLenses, openLenses, log, save, act, duty,
+  isOpen, isBox, stepNo, waitingText, readNames, useNames, hash,
 } from './core.js';
+import { CYLS, cy, full, toric, lensNames, lensRows, addLenses, dropLens, clearLenses, readRows, sampleNo } from './lenslist.js';
 import { thumb, fillPhotos, usage } from './photos.js';
-import { openScan } from './scan.js';
+import { openScan, gotCode, say } from './scan.js';
 import {
   icon, av, tag, btn, lensLine, lensList, lensText, kindIcon, tone, statusText, ring, lateTag, opts, errP, field, input, val, radio, seg, photoBox, mark, notWrong, check, sheet, finish, touched, form,
 } from './ui.js';
@@ -63,7 +64,7 @@ export function detail(id) {
   const rest = stop ? [] : STEPS.slice(stepNo(o) + 1).map((s) => `<li class="todo"><span class="dot">${icon(kindIcon(s[0]))}</span><div class="tx"><b>${name(s[0])}</b></div></li>`);
   const lensRow = (l) => {
     const u = isOpen(l) && duty(o, l);
-    return `<li class="lens">${lensLine(l, 1, l.sn ? `Serial ${esc(l.sn)}${l.expiry ? '<br>Expiry ' + esc(l.expiry) : ''}${u ? `<br>Now with ${esc(u.name)}: ${esc(u.why)}` : l.inv ? '<br>Invoice ' + esc(l.inv) : ''}` : 'Not scanned yet')}${u ? lateTag(u) : l.how ? tag(esc(l.how[0].toUpperCase() + l.how.slice(1)), 'g') : ''}</li>`;
+    return `<li class="lens">${lensLine(l, 1, l.sn ? `Serial ${esc(l.sn)}${l.expiry ? '<br>Expiry ' + esc(l.expiry) : ''}${l.eye ? '<br>Checked by eye' : ''}${u ? `<br>Now with ${esc(u.name)}: ${esc(u.why)}` : l.inv ? '<br>Invoice ' + esc(l.inv) : ''}` : 'Not scanned yet')}${u ? lateTag(u) : l.how ? tag(esc(l.how[0].toUpperCase() + l.how.slice(1)), 'g') : ''}</li>`;
   };
   const scanned = o.lenses.some((l) => l.sn);
   sheet({
@@ -87,20 +88,24 @@ const GRID = globalThis.CSS?.supports('appearance', 'base-select');   // else th
 const powerPick = (id, v, first, more = '') => `<select id="${id}" name="${id}" class="power${first === 'Select' ? '' : ' any'}" ${more}><option value="">${first}</option>${POWERS.map(([t, l]) => `<optgroup label="${t}">${GRID ? `<legend>${t}</legend>` : ''}${opts(l, v)}</optgroup>`).join('')}</select>`;
 let D = null;                                   // the order being written, also saved as a draft
 export const draft = () => D;
-const blank = () => ({ type: 'commercial', srh: '', hospital: '', area: 'local', other: '', items: [{ model: MODELS[0], power: '', qty: 1 }], standby: true, sp: '', note: '', by: me() });
+const blank = () => ({ type: 'commercial', srh: '', hospital: '', area: 'local', other: '', items: [{ model: '', power: '', cyl: '', qty: 1 }], standby: true, sp: '', sc: '', note: '', by: me() });
 export function newOrder() { D = S.draft?.by === me() ? S.draft : blank(); orderSheet(); }
 export function orderAgain(id) {
-  const o = find(id), m = new Map(); o.lenses.filter((l) => l.kind === 'order').forEach((l) => { const k = l.model + l.power; m.has(k) ? m.get(k).qty++ : m.set(k, { model: l.model, power: l.power, qty: 1 }); });
+  const o = find(id), m = new Map(); o.lenses.filter((l) => l.kind === 'order').forEach((l) => { const k = full(l); m.has(k) ? m.get(k).qty++ : m.set(k, { model: l.model, power: l.power, cyl: l.cyl || '', qty: 1 }); });
   const s = o.lenses.find((l) => l.kind === 'standby');
-  D = { ...blank(), type: o.type, srh: o.srh, hospital: o.isNew ? 'other' : o.hospital, other: o.isNew ? o.hospital : '', area: o.area, items: [...m.values()], standby: !!s, sp: s ? s.power : '', note: o.note, from: o.id }; orderSheet();
+  D = { ...blank(), type: o.type, srh: o.srh, hospital: o.isNew ? 'other' : o.hospital, other: o.isNew ? o.hospital : '', area: o.area, items: [...m.values()], standby: !!s, sp: s ? s.power : '', sc: s?.cyl || '', note: o.note, from: o.id }; orderSheet();
 }
-const lineRow = (it, i) => `<div class="line" role="group" aria-label="Lens ${i + 1}">${field('m' + i, 'Model', `<select id="m${i}" name="m${i}" data-line="${i}" data-k="model">${opts(MODELS, it.model)}</select>`)}${field('p' + i, 'Power', powerPick('p' + i, it.power, 'Select', `data-line="${i}" data-k="power" required`))}
+const cylPick = (id, v, first, more = '') => `<select id="${id}" name="${id}" ${more}><option value="">${first}</option>${opts(CYLS.map((c) => [c, cy(c)]), v)}</select>`;
+const namePick = (id, v, more = '') => `<select id="${id}" name="${id}" required ${more}><option value="">Select</option>${opts(lensNames(), v)}`;
+const lineRow = (it, i) => `<div class="line" role="group" aria-label="Lens ${i + 1}">${field('m' + i, 'Lens name', namePick('m' + i, it.model, `data-line="${i}" data-k="model"`) + '</select>')}${field('p' + i, 'Power', powerPick('p' + i, it.power, 'Select', `data-line="${i}" data-k="power" required`))}
+  ${field('c' + i, 'Cylinder', cylPick('c' + i, it.cyl ?? '', 'Select', `data-line="${i}" data-k="cyl" required`), { hide: !toric(it.model) })}
   ${field('q' + i, 'Quantity', `<div class="step"><button type="button" data-a="less" data-id="${i}" aria-label="One less">${icon('minus')}</button><input id="q${i}" name="q${i}" data-line="${i}" data-k="qty" type="number" inputmode="numeric" min="1" max="50" value="${esc(it.qty)}" required><button type="button" data-a="more" data-id="${i}" aria-label="One more">${icon('plus')}</button></div>`)}${D.items.length > 1 ? `<button type="button" class="ib x" data-a="delline" data-id="${i}" aria-label="Remove lens ${i + 1}">${icon('x')}</button>` : ''}</div>`;
 export const drawLines = () => { $('lines').innerHTML = D.items.map(lineRow).join(''); notWrong($('lines')); fitOrder(); };
 /* Shows only the fields this order needs, and the total */
 export function fitOrder() {
   const std = D.type !== 'consignment', n = D.items.reduce((a, i) => a + (+i.qty || 0), 0), any = D.items.some((i) => i.power !== '');
   $('srhF').hidden = D.type !== 'sample'; $('otherF').hidden = $('areaF').hidden = D.hospital !== 'other'; $('stbyF').hidden = !std; $('consT').hidden = std; $('spF').hidden = !D.standby;
+  D.items.forEach((it, i) => { $('c' + i + 'F').hidden = !toric(it.model); }); $('scF').hidden = !D.standby || !toric(D.items[0].model);
   $('sum').textContent = any ? plural(n, 'lens') + (std && D.standby ? ' and 1 standby' : '') : ''; S.draft = D; save();
 }
 function orderSheet() {
@@ -110,8 +115,8 @@ function orderSheet() {
       ${field('srh', 'SRH number', input('srh', D.srh, 'autocapitalize="characters" autocorrect="off" spellcheck="false" required'), { hint: 'A sample order cannot go without it' })}
       ${field('hos', 'Hospital', `<select id="hos" name="hos" required><option value="">Select hospital</option>${opts(HOSPITALS.map((h) => h[0]), D.hospital)}<option value="other"${D.hospital === 'other' ? ' selected' : ''}>Not in this list</option></select>`)}
       ${field('other', 'Hospital name and city', input('other', D.other, 'required'))}${field('area', 'Area', `<select id="area" name="area">${opts([['local', 'Local'], ['out', 'Outstation']], D.area)}</select>`)}
-      <div><div class="lines" id="lines"></div><button type="button" class="lnk" data-a="addline">${icon('plus')}Add another power</button></div>
-      <div class="group2" id="stbyF"><label class="switch" for="stby">Send 1 standby lens<input type="checkbox" role="switch" id="stby" name="stby"${D.standby ? ' checked' : ''}></label>${field('sp', 'Standby power', powerPick('sp', D.sp, 'Same as first lens'))}</div>
+      <div><div class="lines" id="lines"></div><button type="button" class="lnk" data-a="addline">${icon('plus')}Add another lens</button></div>
+      <div class="group2" id="stbyF"><label class="switch" for="stby">Send 1 standby lens<input type="checkbox" role="switch" id="stby" name="stby"${D.standby ? ' checked' : ''}></label>${field('sp', 'Standby power', powerPick('sp', D.sp, 'Same as first lens'))}${field('sc', 'Standby cylinder', cylPick('sc', D.sc ?? '', 'Same as first lens'))}</div>
       <p class="mut sm" id="consT">Consignment has no standby. Every lens stays open under the hospital until it is invoiced or returned.</p>
       ${field('note', 'Note for office', input('note', D.note), { opt: true })}`,
     foot: `<p class="sum" id="sum" aria-live="polite"></p>${go('Place order')}`,
@@ -122,9 +127,9 @@ function orderSheet() {
 function placeOrder() {
   const srh = D.srh.trim().toUpperCase(), other = D.hospital === 'other', std = D.type !== 'consignment';
   if (!check(['srh', D.type !== 'sample' || srh.length >= 3, 'Enter the SRH number.'], ['hos', !!D.hospital, 'Select the hospital.'], ['other', !other || D.other.trim(), 'Enter the hospital name and city.'],
-    ...D.items.flatMap((i, n) => [['p' + n, i.power !== '', 'Select the power.'], ['q' + n, Number.isInteger(+i.qty) && +i.qty >= 1 && +i.qty <= 50, 'Enter 1 to 50.']]))) return;
+    ...D.items.flatMap((i, n) => [['m' + n, !!i.model, 'Select the lens name.'], ['p' + n, i.power !== '', 'Select the power.'], ['c' + n, !toric(i.model) || !!i.cyl, 'Select the cylinder.'], ['q' + n, Number.isInteger(+i.qty) && +i.qty >= 1 && +i.qty <= 50, 'Enter 1 to 50.']]))) return;
   const h = HOSPITALS.find((x) => x[0] === D.hospital);
-  const o = act.create({ type: D.type, srh, hospital: other ? D.other.trim() : D.hospital, area: other ? D.area : h[1], isNew: other, note: D.note.trim(), items: D.items.map((i) => ({ model: i.model, power: +i.power, qty: +i.qty })), standby: std && D.standby, standbyPower: D.sp === '' ? undefined : +D.sp });
+  const o = act.create({ type: D.type, srh, hospital: other ? D.other.trim() : D.hospital, area: other ? D.area : h[1], isNew: other, note: D.note.trim(), items: D.items.map((i) => ({ model: i.model, power: +i.power, cyl: toric(i.model) ? +i.cyl : null, qty: +i.qty })), standby: std && D.standby, standbyPower: D.sp === '' ? undefined : +D.sp, standbyCyl: toric(D.items[0].model) && D.sc ? +D.sc : undefined });
   const f = D.from && find(D.from); if (f) f.seen = true;
   S.draft = D = null; save();
   sheet({ title: 'Order placed', sub: o.id, body: `<div class="now done">${ring({ status: 'closed' }, 6, 'lg')}<div><b>The office has it now</b><p>${esc(STAFF.office.join(', '))} can all see it.</p></div></div><p class="quote">${esc(message(o))}</p>`, foot: shareRow(message(o), true) });
@@ -153,9 +158,12 @@ export const assignSheet = (id) => { const o = find(id), packed = o.status !== '
 
 /* ---------- Office: scan and bill ---------- */
 const slot = (l, ok, x = '') => `<li class="slot ${ok ? 'ok' : ''}">${lensLine(l, 1, l.sn ? 'Serial ' + esc(l.sn) : 'Not scanned yet')}<span class="end">${x}<span class="st">${icon('check')}<span class="vh">${ok ? 'Scanned' : 'Not scanned'}</span></span></span></li>`;
+/* Sample boxes: the code on the front has the product number, the code on the back does not */
+const newSn = () => String(900020000 + Math.floor(Math.random() * 79999)), year = () => new Date(now()).getFullYear();
 const lotOf = (p) => 'HC26G' + String(Math.floor(1000 + Math.random() * 8999)) + String(Math.round(p * 100)).padStart(4, '0');
-const rawBox = (sn, p) => `${sn} ${p.toFixed(1)} ${lotOf(p)} ${new Date(now()).getFullYear() + 3}/08`;
-const newSn = () => String(900020000 + Math.floor(Math.random() * 79999));
+const front = (l, no = sampleNo(l.model, l.power, l.cyl)) => `01${no}11${year() % 100}010117${(year() + 3) % 100}083110${lotOf(l.power)}<GS>21${newSn()}`;
+const back = (l) => `${newSn()} ${l.power.toFixed(1)} ${lotOf(l.power)} ${year() + 3}/08`;
+const NEAR = { 'Eyecryl ACTV Toric': 'Eyecryl Toric', 'Eyecryl SERT Toric': 'Eyecryl Toric', 'Eyecryl Toric': 'Eyecryl ACTV Toric', 'Eyecryl Plus': 'Eyecryl SERT' };
 export function billSheet(id) {
   const o = find(id), left = o.lenses.filter((l) => !l.sn).length, list = `<ul class="slots">${o.lenses.map((l, i) => slot(l, l.sn, l.sn ? btn('unscan', 'Undo', o.id + '/' + i, '', '', 'serial ' + l.sn) : '')).join('')}</ul>`;
   if (left) return sheet({ title: 'Scan and bill', sub: head(o), body: `${list}<p class="mut sm">Scan all boxes first. Then make the bill for the same serial numbers.</p>`, foot: btn('scanbill', `Scan box, ${left} left`, o.id, 'p w big', 'scan') });
@@ -173,12 +181,46 @@ export function billSheet(id) {
 }
 export function unscan(x) { const [id, i] = x.split('/'), o = find(id); if (o.status !== 'confirmed') return finish(CHANGED); act.unscan(o.lenses[+i]); save(); billSheet(id); }
 export function cancelOrder(id) { const o = find(id); if (!['ordered', 'hold', 'confirmed'].includes(o.status)) return finish(CHANGED); act.cancel(o); save(); finish('Order cancelled'); }
-const AIM = 'Hold the square code of the box inside the frame.';
+const AIM = 'Scan the square code on the FRONT of the box. Only that code has the lens name.';
 export const scanBill = (id) => openScan({
   title: 'Scan box', hint: AIM, slots: () => find(id).lenses.map((l) => slot(l, l.sn)).join(''),
-  samples: () => { const f = find(id).lenses.find((l) => !l.sn), p = f?.power; return f ? [{ label: 'Correct box, ' + pw(p), raw: rawBox(newSn(), p) }, { label: 'Wrong box, ' + pw(p + 1.5), raw: rawBox(newSn(), p + 1.5) }] : []; },
-  onCode: (p) => { const o = find(id); if (o.status !== 'confirmed') return { text: CHANGED + '.' }; const r = act.fill(o, p); if (r.lens) { billSheet(id); if (o.lenses.every((l) => l.sn)) r.done = () => $('dno')?.focus(); } return r; },
+  samples: () => {
+    const f = find(id).lenses.find((l) => !l.sn); if (!f) return []; const b = (label, raw) => ({ label, raw }), near = { ...f, model: NEAR[f.model] || 'Eyecryl Plus' }, up = { ...f, power: f.power + 1.5 };
+    return [b('Correct box, ' + full(f), front(f)), b('Wrong name, ' + near.model + ' ' + pw(f.power), front(near)), b('Wrong power, ' + pw(up.power), front(up)),
+      ...(f.cyl ? [b('Wrong cylinder', front({ ...f, cyl: CYLS[(CYLS.indexOf(f.cyl) + 1) % CYLS.length] }))] : []), b('New product number', front(f, sampleNo('', 0))), b('Code on the back', back(f))];
+  },
+  ask: (what, p, pic) => askLens(find(id), what, p, pic),
+  onCode: (p) => { const o = find(id); if (o.status !== 'confirmed') return { text: CHANGED + '.' }; const r = act.fill(o, p, p.eye); if (r.lens) { billSheet(id); if (o.lenses.every((l) => l.sn)) r.done = () => $('dno')?.focus(); } return r; },
 });
+
+/* ---------- A person says what the code does not say. This opens on top of the scanner. ---------- */
+let asked = null;                               // {isNew, p, pic, list}
+export function askLens(o, what, p, pic) {
+  const isNew = what === 'new', d = $('ask'), one = new Map(o.lenses.filter((l) => !l.sn && (p.power == null || l.power === p.power)).map((l) => [full(l), l]));
+  asked = { isNew, p, pic, list: [...one.values()] };
+  const body = isNew ? `<p>Read it from the box, not from the order. The app asks only once for each product number.</p>
+      ${field('am', 'Lens name', namePick('am', '') + '<option value="other">Another name</option></select>')}${field('ao', 'Name on the box', input('ao', '', 'autocorrect="off" spellcheck="false" maxlength="60" required'), { hide: true })}
+      <div class="two">${field('ap', 'Power', powerPick('ap', p.power ?? '', 'Select', 'required'))}${field('ac', 'Cylinder', cylPick('ac', '', 'Select', 'required'), { hide: true })}</div>`
+    : `<fieldset class="pick" id="ab"><legend>What does the front of the box say?</legend>${asked.list.map((l, i) => `<label><input type="radio" name="ab" value="${i}">${lensLine({ ...l, kind: 'order' })}</label>`).join('')}<label><input type="radio" name="ab" value="no"><span>Something else</span></label>${errP('ab')}</fieldset>
+      ${p.expiry ? '' : field('ae', 'Expiry on the box', '<input type="month" id="ae" name="ae" placeholder="2029-08" required>')}`;
+  d.innerHTML = `<form class="sc" id="askF" novalidate aria-labelledby="askT"><header class="sh"><h1 id="askT" tabindex="-1" autofocus>${isNew ? 'Which lens is this?' : 'Check the box by eye'}</h1><p>${isNew ? 'Product number ' + esc(p.gtin) : 'Serial ' + esc(p.serial)}</p><button type="button" class="ib" data-a="noask" aria-label="Close">${icon('x')}</button></header><div class="sb">${body}</div><footer class="sf">${go('Save')}</footer></form>`;
+  notWrong(d); if (!d.open) d.showModal();
+}
+/* Shows only the fields this lens needs */
+export function fitAsk() { if (!$('am')) return; const v = val('am'), other = v === 'other'; $('aoF').hidden = !other; $('acF').hidden = !toric(other ? val('ao') : v); }
+export function saveAsk() {
+  const { isNew, p, pic, list } = asked;
+  if (isNew) {
+    const typed = val('ao').replace(/\s+/g, ' '), known = lensNames().find((n) => n.toLowerCase() === typed.toLowerCase()), m = val('am') === 'other' ? known || typed : val('am'), c = toric(m) && val('ac');
+    if (!check(['am', !!val('am'), 'Select the lens name.'], ['ao', val('am') !== 'other' || typed.length > 2, 'Enter the name as it is on the box.'], ['ap', val('ap') !== '', 'Select the power.'], ['ac', !toric(m) || !!c, 'Select the cylinder.'])) return;
+    const e = addLenses({ [p.gtin]: { m, p: +val('ap'), c: c ? +c : null, by: me(), t: now(), ask: 1 } }); if (!check(['am', !e, e])) return;
+    $('ask').close(); return gotCode(p, pic);
+  }
+  const v = document.querySelector('#ask input[name=ab]:checked')?.value, exp = val('ae');
+  if (!check(['ab', !!v, 'Look at the box and choose one.'], ['ae', !!p.expiry || v === 'no' || /^20\d\d-(0[1-9]|1[0-2])$/.test(exp), 'Enter the expiry month and year.'])) return;
+  $('ask').close(); if (v === 'no') return say({ text: 'STOP. This box is not for this order. Put it back and take the right one.' });
+  const { model, power, cyl } = list[v]; gotCode({ ...p, expiry: p.expiry || exp.replace('-', '/'), eye: { model, power, cyl } }, pic);
+}
 
 /* ---------- Delivery: check, pack and dispatch ---------- */
 let pack = { id: '', seen: new Set(), wrong: new Set() };
@@ -215,7 +257,7 @@ export const scanDispatch = (id) => openScan({
   title: 'Check before packing', hint: 'Scan every box. A box from another order is stopped.', slots: () => find(id).lenses.map((l) => slot(l, pack.seen.has(l.sn))).join(''),
   samples: () => { const f = find(id).lenses.find((l) => !pack.seen.has(l.sn)); return f ? [{ label: 'Correct box, serial ' + f.sn, raw: f.sn }, { label: 'Wrong box, serial 900099001', raw: '900099001' }] : []; },
   onCode: (p) => {
-    const o = find(id), l = o.lenses.find((x) => x.sn === p.serial), { seen, wrong } = pack; if (o.status !== 'invoiced') return { text: CHANGED + '.' };
+    const o = find(id), l = o.lenses.find((x) => isBox(x, p)), { seen, wrong } = pack; if (o.status !== 'invoiced') return { text: CHANGED + '.' };
     if (!l) { if (!wrong.has(p.serial)) { wrong.add(p.serial); log(o, 'wrong', 'delivery', 'Serial ' + (p.serial || 'not read') + ' does not belong to this order'); } return { text: 'STOP. Serial ' + (p.serial || '') + ' is not in this order. Do not pack it.' }; }
     if (seen.has(l.sn)) return { ok: true, warn: true, text: 'This box is already checked. Take the next box.' };
     seen.add(l.sn); dispatchSheet(id); const r = { ok: true, text: 'Match. Serial ' + l.sn + (l.kind === 'standby' ? ', standby.' : '.') }; if (o.lenses.every((x) => seen.has(x.sn))) r.done = () => {}; return r;
@@ -234,7 +276,7 @@ export const deliverSheet = (id) => { const o = find(id), hand = o.ship.method =
 /* ---------- Standby and consignment: used or not? ---------- */
 export function informSheet(id) {
   const o = find(id), l = o.lenses.find((x) => x.state === 'at' && x.kind === 'standby' && !x.informed); if (!l) return finish(); act.inform(o); save();
-  const t = `${o.owner}, ${o.id}, ${o.hospital}\nStandby lens ${l.model} ${pw(l.power)}, serial ${l.sn}.\nPlease ask the hospital: used or not used?`;
+  const t = `${o.owner}, ${o.id}, ${o.hospital}\nStandby lens ${full(l)}, serial ${l.sn}.\nPlease ask the hospital: used or not used?`;
   sheet({ title: esc(o.owner) + ' is informed', sub: head(o), body: `<p>The task is now under ${esc(o.owner)}. You can also send him this message.</p><p class="quote">${esc(t)}</p>`, foot: shareRow(t, true) });
 }
 const REPLY = [['used', 'Used'], ['collect', 'Not used, ready to collect'], ['sent', 'Not used, hospital sent it back'], ['later', 'Not ready yet']];
@@ -261,14 +303,14 @@ export const usedSheet = (id) => { const o = find(id), n = o.lenses.filter((l) =
 export const scanCollect = (x) => { const [id, sn] = x.split('/'); openScan({
   title: 'Collect lens', hint: 'Scan the box at ' + find(id).hospital + '.', samples: () => [{ label: 'Correct box, serial ' + sn, raw: sn }, { label: 'Wrong box, serial 900099001', raw: '900099001' }],
   slots: () => { const l = find(id).lenses.find((y) => y.sn === sn); return l ? slot(l, l.state === 'collected') : ''; },
-  onCode: (p) => { const o = find(id), l = o.lenses.find((y) => y.sn === sn && y.state === 'collect'); if (!l) return { text: 'This lens is already collected.' }; if (p.serial !== sn) return { text: 'Wrong box. You must collect serial ' + sn + '.' }; act.collect(o, l); return { ok: true, text: 'Collected. Give it to the office.', done: () => {} }; },
+  onCode: (p) => { const o = find(id), l = o.lenses.find((y) => y.sn === sn && y.state === 'collect'); if (!l) return { text: 'This lens is already collected.' }; if (!isBox(l, p)) return { text: 'Wrong box. You must collect serial ' + sn + '.' }; act.collect(o, l); return { ok: true, text: 'Collected. Give it to the office.', done: () => {} }; },
 }); };
 const CAN = ['at', 'collect', 'collected', 'returning'];
 export const scanBack = () => openScan({
   title: 'Lens back in office', hint: 'Scan the box you received. This closes the lens as returned.',
   samples: () => openLenses().filter((x) => CAN.includes(x.l.state)).sort((a, b) => CAN.indexOf(b.l.state) - CAN.indexOf(a.l.state)).slice(0, 2).map((x) => ({ label: 'Serial ' + x.l.sn + ', ' + x.o.hospital, raw: x.l.sn })).concat({ label: 'Unknown box, serial 900099001', raw: '900099001' }),
   onCode: (p) => {
-    const x = allLenses().filter((y) => y.l.sn === p.serial).sort((a, b) => (a.l.state === 'closed') - (b.l.state === 'closed'))[0];
+    const x = allLenses().filter((y) => isBox(y.l, p)).sort((a, b) => (a.l.state === 'closed') - (b.l.state === 'closed'))[0];
     if (!x) return { text: 'Serial ' + (p.serial || '') + ' was never sent from this app. Check with the office stock.' };
     if (x.l.state === 'closed') return { text: 'Serial ' + p.serial + ' is already closed as ' + x.l.how + ' in ' + x.o.id + '.' };
     if (x.l.state === 'used') return { text: x.o.owner + ' marked this lens as used. Ask him before you take it back.' };
@@ -290,14 +332,44 @@ const row = (a, ic, t, small, id = '') => `<li><button type="button" data-a="${a
 export function meSheet() {
   sheet({
     title: esc(me()), sub: ROLE[role()] + '. Every step you do is saved with your name, date and time.',
-    body: `<ul class="rows">${app.update ? row('update', 'install', 'New version ready', 'Tap to update. Your orders stay.') : ''}${row('pinform', 'key', 'Change my PIN', 'Four digits, only for this phone')}${app.install ? row('install', 'install', 'Install app', 'Opens from the home screen, also without internet') : ''}</ul>
+    body: `<ul class="rows">${app.update ? row('update', 'install', 'New version ready', 'Tap to update. Your orders stay.') : ''}${role() === 'office' ? row('lenslist', 'list', 'Lens list', lensRows().length ? plural(lensRows().length, 'product number') : 'Which product number is which lens') : ''}${row('pinform', 'key', 'Change my PIN', 'Four digits, only for this phone')}${app.install ? row('install', 'install', 'Install app', 'Opens from the home screen, also without internet') : ''}</ul>
       <section><h2>Demo tools</h2><ul class="rows">${row('skip', 'clock', 'Move the demo clock 1 day', 'Now ' + when(now()) + '. See what becomes late.')}${row('reset', 'reset', 'Reset the demo', 'Removes your test orders and photos')}</ul></section>
       <div class="mut sm"><p id="store">Checking the storage…</p><p>Version ${esc(app.version)}</p></div>`,
     foot: btn('logout', 'Log out', '', 'w big', 'out'),
   });
   usage().then((t) => { if ($('store')) $('store').textContent = t; });
 }
-export const resetSheet = () => { sheet({ title: 'Reset the demo?', body: '<p>Your test orders and photos will be removed and the sample orders come back. PINs and staff names stay.</p>', foot: `<div class="acts">${btn('close', 'Keep my tests', '', 'p big')}${btn('resetyes', 'Reset demo', '', 'd big')}</div>` }); safe(); };
+/* ---------- Lens list: which product number is which lens ---------- */
+export function lensListSheet() {
+  const all = lensRows(), hand = all.filter((x) => x.ask).sort((a, b) => b.t - a.t), sets = new Map(); all.filter((x) => !x.ask).forEach((x) => sets.set(x.m, (sets.get(x.m) || 0) + 1));
+  const line = (x) => `<li class="lens"><span class="ln"><b>${esc(full({ model: x.m, power: x.p, cyl: x.c }))}</b><small>${x.no}<br>${esc(x.by)}, ${when(x.t)}</small></span>${btn('droplens', 'Remove', x.no, 'd', '', x.no)}</li>`;
+  sheet({
+    title: 'Lens list', sub: all.length ? plural(all.length, 'product number') : 'Empty',
+    body: `<p>The square code on the front of a box has a product number. This list says which lens it is, so a box with a wrong name, power or cylinder is stopped.</p>${all.length ? '' : '<p>Without a list the app asks once for each new product number: which lens is this?</p>'}
+      ${hand.length ? `<section><h2>Answered while scanning</h2><ul class="det">${hand.map(line).join('')}</ul><p class="mut sm">Is an answer wrong? Remove it. The app asks again at the next box.</p></section>` : ''}
+      ${sets.size ? `<section><h2>From Excel</h2><ul class="det">${[...sets].sort().map(([m, n]) => `<li class="lens"><b>${esc(m)}</b><span class="mut">${plural(n, 'number')}</span></li>`).join('')}</ul></section>` : ''}
+      ${all.length ? btn('clearlens', 'Clear the whole list', '', 'd') : ''}`,
+    foot: btn('addlens', 'Add from Excel', '', 'p w big', 'plus'),
+  });
+}
+export const addLensSheet = () => sheet({
+  title: 'Add from Excel', sub: 'Product number, lens name, power, cylinder',
+  body: `<p>Copy these four columns in Excel and paste them here, or choose a CSV file.</p>${field('rows', 'Rows', '<textarea id="rows" name="rows" rows="8" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required></textarea>', { hint: 'A title row is fine. Only toric lenses need the cylinder.' })}
+    <label class="b" for="rfile">${icon('clip')}Choose CSV file<input class="file" type="file" id="rfile" accept=".csv,.txt,text/csv,text/plain"></label>`,
+  foot: go('Save list'),
+  submit: () => {
+    const r = readRows($('rows').value), t = now(), more = r.bad.length - 3;
+    if (!check(['rows', !r.bad.length, r.bad.slice(0, 3).join('. ') + (more > 0 ? `. And ${plural(more, 'more line')}` : '') + '.'], ['rows', r.n > 0, 'Paste the rows here.'])) return;
+    const e = addLenses(Object.fromEntries(Object.entries(r.out).map(([no, x]) => [no, { ...x, by: me(), t }]))); if (!check(['rows', !e, e])) return;
+    finish(plural(r.n, 'product number') + ' saved');
+  },
+});
+export const clearLensSheet = () => { sheet({ title: 'Clear the lens list?', body: `<p>${plural(lensRows().length, 'product number')} will be removed. The app then asks for each product number again.</p>`, foot: `<div class="acts">${btn('close', 'Keep the list', '', 'p big')}${btn('clearlensyes', 'Clear the list', '', 'd big')}</div>` }); safe(); };
+export const removeLens = (no) => { dropLens(no); lensListSheet(); };
+export const clearList = () => { clearLenses(); finish('The lens list is empty now'); };
+
+/* ---------- Demo reset, names and PIN ---------- */
+export const resetSheet = () => { sheet({ title: 'Reset the demo?', body: '<p>Your test orders and photos will be removed and the sample orders come back. PINs, staff names and the lens list stay.</p>', foot: `<div class="acts">${btn('close', 'Keep my tests', '', 'p big')}${btn('resetyes', 'Reset demo', '', 'd big')}</div>` }); safe(); };
 export const namesSheet = () => sheet({
   title: 'Staff names', sub: 'These names stay only on this phone.',
   body: `${field('nm', 'Names', `<textarea id="nm" name="nm" rows="9" autocomplete="off" autocorrect="off" spellcheck="false" required>${esc(Object.keys(ROLE).map((r) => ROLE[r] + ': ' + STAFF[r].join(', ')).join('\n\n'))}</textarea>`, { hint: 'Separate the names with commas.' })}<p class="mut sm">Names in the saved orders change too. A person with a changed name starts again with PIN ${FIRST_PIN}.</p>`,

@@ -1,4 +1,5 @@
 /* Lists, saved data and the rules for every order. There is no screen code in this file. */
+import { MODELS, readLenses, product, sampleNo, full, cy } from './lenslist.js';
 
 /* ---------- Setup lists: change these for the real office ---------- */
 export const FIRST_STAFF = {
@@ -14,7 +15,6 @@ export const HOSPITALS = [
   ['Demo Eye Hospital, Chennai', 'local'], ['Sample Eye Care, Tambaram', 'local'],
   ['Test Eye Centre, Pondicherry', 'out'], ['Trial Vision Hospital, Trichy', 'out'], ['Model Eye Clinic, Salem', 'out'],
 ];
-export const MODELS = ['Eyecryl SERT', 'Eyecryl Plus', 'Eyecryl Toric', 'Eyecryl ACTV', 'Optiflex Xtense Plus'];
 export const TYPES = { commercial: 'Commercial', sample: 'Sample', consignment: 'Consignment' };
 export const HOLD = ['Lens not available', 'Standby lens not available', 'Waiting for stock transfer', 'Waiting for approval', 'Other'];
 export const REJECT = ['Customer not in list', 'Lens not available, no date', 'Wrong power or model', 'SRH number not valid', 'Payment pending', 'Duplicate order', 'Other'];
@@ -54,6 +54,8 @@ export const find = (id) => S.orders.find((o) => o.id === id);
 export const allLenses = () => S.orders.flatMap((o) => o.lenses.map((l) => ({ o, l })));
 export const log = (o, k, r, note, photo) => o.events.push({ k, role: r, who: AS ? AS[r] : me(), t: now(), note: note || '', photo: photo || '' });
 const put = (l, state) => { l.state = state; l.since = now(); };
+/* Is this the scanned box? The serial number decides, and two product numbers must not differ. */
+export const isBox = (l, p) => !!p.serial && l.sn === p.serial && !(l.gtin && p.gtin && l.gtin !== p.gtin);
 
 /* ---------- Saving on this phone ---------- */
 let saved = '';                                 // the text this window last saw in storage
@@ -90,7 +92,7 @@ export function refresh() {
 }
 const checkMe = () => { if (S.me && !STAFF[S.me.role]?.includes(S.me.name)) S.me = null; };
 export function load() {
-  let raw = null; try { raw = localStorage.getItem(KEY); S = JSON.parse(raw); } catch { S = null; }
+  readLenses(); let raw = null; try { raw = localStorage.getItem(KEY); S = JSON.parse(raw); } catch { S = null; }
   if (!S || !Array.isArray(S.orders)) { S = null; seed(); return; }
   saved = raw; STAFF = S.staff || FIRST_STAFF; upgrade();
   checkMe();
@@ -103,8 +105,8 @@ export const act = {
       id: 'LT-' + String(S.seq++).padStart(4, '0'), type: d.type, srh: d.type === 'sample' ? d.srh : '', owner: AS ? AS.sales : me(),
       hospital: d.hospital, area: d.area, isNew: !!d.isNew, note: d.note || '', pack: '', deliv: '', status: 'ordered', lenses: [], events: [],
     };
-    d.items.forEach((i) => { for (let n = 0; n < i.qty; n++) o.lenses.push({ kind: 'order', model: i.model, power: i.power, state: 'slot' }); });
-    if (d.standby && d.type !== 'consignment') o.lenses.push({ kind: 'standby', model: d.items[0].model, power: d.standbyPower ?? d.items[0].power, state: 'slot' });
+    d.items.forEach((i) => { for (let n = 0; n < i.qty; n++) o.lenses.push({ kind: 'order', model: i.model, power: i.power, cyl: i.cyl || null, state: 'slot' }); });
+    if (d.standby && d.type !== 'consignment') o.lenses.push({ kind: 'standby', model: d.items[0].model, power: d.standbyPower ?? d.items[0].power, cyl: d.standbyCyl || d.items[0].cyl || null, state: 'slot' });
     log(o, 'ordered', 'sales', [o.srh && srhT(o), d.note].filter(Boolean).join('. ')); S.orders.unshift(o); return o;
   },
   confirm(o) { o.status = 'confirmed'; o.hold = null; log(o, 'confirmed', 'office'); },
@@ -113,29 +115,37 @@ export const act = {
   hold(o, reason, date, rem) { o.status = 'hold'; o.hold = { reason, date }; log(o, 'hold', 'office', reason + ', expected ' + day(date) + (rem ? '. ' + rem : '')); },
   reject(o, reason, rem) { o.status = 'rejected'; o.reason = reason; o.seen = false; log(o, 'rejected', 'office', reason + (rem ? '. ' + rem : '')); },
   cancel(o) { o.status = 'cancelled'; o.lenses.forEach((l) => { l.sn = ''; put(l, 'slot'); }); log(o, 'cancelled', 'sales'); },
-  /* Puts a scanned box in the right place of the order. Returns {ok, text, warn, lens}. */
-  fill(o, p) {
-    if (!p.serial) return { text: 'No serial number found. Scan the square code on the box.' };
-    const dup = allLenses().find((x) => x.l.sn === p.serial && !(x.l.state === 'closed' && x.l.how === 'returned'));
+  /* Puts a scanned box in the right place of the order: name, power and cylinder must all be right.
+     eye: what a person read on the box, when its front code cannot be read. Returns {ok, text, warn, lens},
+     or {ask}: 'new' = this product number is not in the lens list yet, 'eye' = this code has no lens name. */
+  fill(o, p, eye) {
+    if (!p.serial) return { text: 'No serial number found. Scan the square code on the front of the box.' };
+    const dup = allLenses().find((x) => isBox(x.l, p) && !(x.l.state === 'closed' && x.l.how === 'returned'));
     if (dup && dup.o === o) return { ok: true, warn: true, text: 'This box is already scanned. Take the next box.' };
     if (dup) return { text: 'Serial ' + p.serial + ' is already in ' + dup.o.id + ', ' + dup.o.hospital + '.' };
     if (IOLParser.expiryStatus(p.expiry, new Date(now())) === 'expired') return { text: 'This lens expired in ' + p.expiry + '. Do not send it.' };
-    const free = o.lenses.filter((l) => !l.sn);
-    if (!free.length) return { text: 'All lenses for this order are already scanned.' };
-    const l = p.power == null ? free[0] : free.find((x) => x.power === p.power);
-    if (!l) return { text: 'Wrong power. This box is ' + pw(p.power) + '. Still needed: ' + [...new Set(free.map((x) => pw(x.power)))].join(', ') + '.' };
-    Object.assign(l, { sn: p.serial, expiry: p.expiry, lot: p.lot, photo: '' }); put(l, 'packed');
-    return {
-      ok: true, lens: l, warn: p.power == null,
-      text: 'Serial ' + p.serial + ' saved as ' + (l.kind === 'standby' ? 'STANDBY. Mark this box as standby.' : 'order lens.') + (p.power == null ? ' Power was not read. Check that the box says ' + pw(l.power) + '.' : ''),
-    };
+    const free = o.lenses.filter((l) => !l.sn); if (!free.length) return { text: 'All lenses for this order are already scanned.' };
+    const need = ' The order needs ' + [...new Set(free.map(full))].join(' or ') + '.', box = eye || product(p.gtin), power = box?.power ?? p.power;
+    if (!box && p.gtin) return { ask: 'new', ok: true, warn: true, text: 'This product number is new. Which lens is it?' };
+    if (!box && p.power != null && !free.some((l) => l.power === p.power)) return { text: 'Wrong power. This box is ' + pw(p.power) + '.' + need };
+    if (!box) return { ask: 'eye', ok: true, warn: true, text: 'This code has no lens name. Scan the square code on the FRONT of the box.' };
+    if (box.power != null && p.power != null && box.power !== p.power) return { ask: 'eye', text: 'STOP. The lens list says ' + pw(box.power) + ', but the code on the box says ' + pw(p.power) + '. Check the lens list.' };
+    const named = free.filter((l) => l.model === box.model), right = named.filter((l) => power == null || l.power === power), c = box.cyl || 0;
+    if (!named.length) return { text: 'Wrong lens. This is ' + box.model + '.' + need };
+    if (!right.length) return { text: 'Wrong power. This box is ' + pw(power) + '.' + need };
+    const l = right.find((x) => (x.cyl || 0) === c) || right.find((x) => !x.cyl);
+    if (!l) return { text: 'Wrong cylinder. This box ' + (c ? 'is ' + cy(c) : 'has no cylinder') + '.' + need };
+    const old = c && !l.cyl;                    // an order from before the app asked for the cylinder
+    Object.assign(l, { sn: p.serial, expiry: p.expiry, lot: p.lot, gtin: p.gtin || '', eye: !!eye, photo: '' }, old && { cyl: c, oldCyl: true }); put(l, 'packed');
+    const more = [power == null && 'The power was not read. Check that the box says ' + pw(l.power) + '.', old && 'The order had no cylinder. This box is ' + cy(c) + ', so ask ' + o.owner + '.'].filter(Boolean).join(' ');
+    return { ok: true, lens: l, warn: !!more, text: 'Right lens. Serial ' + p.serial + (l.kind === 'standby' ? ' is the STANDBY. Mark this box as standby.' : ' is saved.') + (more && ' ' + more) };
   },
-  unscan(l) { Object.assign(l, { sn: '', expiry: '', lot: '', photo: '' }); put(l, 'slot'); },
+  unscan(l) { Object.assign(l, { sn: '', expiry: '', lot: '', gtin: '', eye: false, photo: '' }, l.oldCyl && { cyl: null, oldCyl: false }); put(l, 'slot'); },
   docUsed: (no) => S.orders.some((o) => (o.doc && o.doc.no.toLowerCase() === no.toLowerCase()) || o.lenses.some((l) => l.inv && l.inv.toLowerCase() === no.toLowerCase())),
   srhUsed: (o) => o.srh && S.orders.find((x) => x !== o && x.srh === o.srh && !['rejected', 'cancelled'].includes(x.status)),
   bill(o, kind, no, pack, deliv) {
     o.status = 'invoiced'; o.doc = { kind, no }; o.pack = pack; o.deliv = deliv || pack;
-    log(o, 'invoiced', 'office', kind + ' ' + no + '. Serial ' + o.lenses.map((l) => l.sn + (l.kind === 'standby' ? ' (standby)' : '')).join(', ') + '. ' + act.team(o));
+    log(o, 'invoiced', 'office', kind + ' ' + no + '. Serial ' + o.lenses.map((l) => l.sn + (l.kind === 'standby' ? ' (standby)' : '') + (l.eye ? ' (checked by eye)' : '')).join(', ') + '. ' + act.team(o));
   },
   team: (o) => o.pack === o.deliv ? 'Packing and delivery by ' + o.pack : 'Packing by ' + o.pack + ', delivery by ' + o.deliv,
   canAssign: (o) => ['invoiced', 'packed'].includes(o.status) || (o.status === 'dispatched' && o.ship.method === 'hand'),
@@ -200,15 +210,15 @@ export const waitingText = (o) => { const w = waiting(o); return typeof w === 'f
 /* ---------- Sample data, made with the same rules ---------- */
 export function seed() {
   const keep = S || {}, any = (l) => new Proxy(l, { get: (t, i) => t[+i % t.length] }), D1 = any(STAFF.sales), O1 = any(STAFF.office), V = any(STAFF.delivery);
-  S = { v: 3, orders: [], seq: 97, me: keep.me || null, staff: keep.staff || null, pins: keep.pins || {}, camOk: keep.camOk, zoom: keep.zoom, tab: 'todo', skew: 0, group: 'person', filter: 'mine' };
+  S = { v: 4, orders: [], seq: 97, me: keep.me || null, staff: keep.staff || null, pins: keep.pins || {}, camOk: keep.camOk, zoom: keep.zoom, tab: 'todo', skew: 0, group: 'person', filter: 'mine' };
   const base = Date.now(), H = 36e5; let team;
   const at = (d, h, f) => { T = base - d * DAY + h * H; AS = team; const r = f(); T = AS = null; return r; };
   let sn = 900010210;
   const exp = (new Date().getFullYear() + 3) + '/06';
-  const box = (o) => o.lenses.forEach((l) => act.fill(o, { serial: String(sn += 7), power: l.power, expiry: exp, lot: '' }));
+  const box = (o) => o.lenses.forEach((l) => act.fill(o, { serial: String(sn += 7), power: l.power, expiry: exp, lot: '', gtin: sampleNo(l.model, l.power, l.cyl) }));
   const mk = (d, h, s, off, type, hos, items, standby, srh) => {
     team = { sales: D1[s], office: O1[off], delivery: '' };
-    return at(d, h, () => act.create({ type, srh, hospital: HOSPITALS[hos][0], area: HOSPITALS[hos][1], items: items.map(([model, power, qty = 1]) => ({ model: MODELS[model], power, qty })), standby }));
+    return at(d, h, () => act.create({ type, srh, hospital: HOSPITALS[hos][0], area: HOSPITALS[hos][1], items: items.map(([model, power, qty = 1, cyl]) => ({ model: MODELS[model], power, qty, cyl })), standby }));
   };
   const bill = (o, d, h, kind, no, p, v = p) => { at(d, h, () => act.confirm(o)); at(d, h + .6, () => { box(o); act.bill(o, kind, no, V[p], V[v]); }); team.delivery = V[p]; };
   const hand = { method: 'hand' }, cour = (pod) => ({ method: 'courier', courier: 'Demo Courier', pod, link: '', photo: 'sample' });
@@ -228,20 +238,21 @@ export function seed() {
   o = mk(.3, 0, 1, 1, 'commercial', 0, [[0, 22]], true); bill(o, .3, .5, 'Invoice', 'INV-D/2236', 0, 1);
   o = mk(.25, 0, 3, 2, 'commercial', 1, [[1, 21]], true); bill(o, .25, .4, 'Invoice', 'INV-D/2239', 1, 2); at(.22, .9, () => act.packed(o));
   o = mk(.2, 0, 2, 0, 'commercial', 1, [[1, 20], [1, 22.5]]); at(.2, .5, () => act.confirm(o));
-  o = mk(.15, 0, 4, 1, 'sample', 0, [[2, 21.5]], false, 'SRH-DEMO-044'); at(.15, .5, () => act.hold(o, HOLD[0], iso(base + 2 * DAY)));
+  o = mk(.15, 0, 4, 1, 'sample', 0, [[2, 21.5, 1, 2.25]], false, 'SRH-DEMO-044'); at(.15, .5, () => act.hold(o, HOLD[0], iso(base + 2 * DAY)));
   mk(.02, 0, 1, 1, 'commercial', 2, [[0, 23]], true);
   saved = ''; save();
 }
 /* Orders saved by the first demo versions: add the new fields and swap the old sample names */
 function upgrade() {
-  if (S.v >= 3) return;
+  if (S.v >= 4) return;
+  if (S.v === 3) { S.v = 4; save(); return; }   // lenses may have no cylinder yet, and every screen allows that
   const at = (r, i) => STAFF[r][i] || STAFF[r][0], A = at('sales', 1), C = at('delivery', 0), swap = { Ravi: A, Selvam: at('office', 1), Murugan: C };
   S.orders.forEach((o) => {
     o.owner ??= A; o.srh ??= '';
     const out = !['ordered', 'confirmed', 'hold', 'rejected', 'cancelled'].includes(o.status); o.pack ??= out ? C : ''; o.deliv ??= o.pack;
     o.events.forEach((e) => { e.who = swap[e.who] || e.who; e.note = String(e.note || '').replace(/\b(Ravi|Selvam|Murugan)\b/g, (m) => swap[m]); });
   });
-  Object.assign(S, { v: 3, me: null, pins: S.pins || {}, filter: 'mine', tab: 'todo', draft: null }); save();
+  Object.assign(S, { v: 4, me: null, pins: S.pins || {}, filter: 'mine', tab: 'todo', draft: null }); save();
 }
 
 /* ---------- Staff names: they live only on this phone. A changed name is changed in every saved order too. ---------- */
