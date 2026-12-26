@@ -1,5 +1,5 @@
 /* Scanner: live camera first, photo or typing as backup. */
-import { $, S, esc, save, allLenses } from './core.js';
+import { $, S, OFFICE, esc, save } from './core.js';
 import { PHOTO, keepPhoto, resize } from './photos.js';
 
 /* A made-up DataMatrix that says LENSTEST42, to prove that the phone's own reader works */
@@ -49,8 +49,9 @@ export const warmUp = () => { startWorker(); testNative(); };
 function pickCode(codes) {
   const p = codes.map((c) => IOLParser.parse(c.rawValue, c.format)).filter((x) => x.kind !== 'bad'), sns = [...new Set(p.filter((x) => x.serial).map((x) => x.serial))];
   if (sns.length > 1) return { many: true };
-  if (!sns.length) return null;
   const f = (k) => p.map((x) => x[k]).find((v) => v != null && v !== '');
+  // An OVD has a LOT and no serial number. It is told apart from a lens code that was read only half.
+  if (!sns.length) return p.some((x) => x.kind === 'udi' && x.lot && x.gtin) ? { serial: '', gtin: f('gtin') || '', power: null, expiry: f('expiry') || '', lot: f('lot') || '' } : null;
   return { serial: sns[0], gtin: f('gtin') || '', power: f('power') ?? null, expiry: f('expiry') || '', lot: f('lot') || '' };
 }
 
@@ -59,7 +60,8 @@ let since = 0, turn = 0;
 let job = null, stream = null, track = null, loop = 0, testing = 0, torch = false, camOff = '', lastSn = '', lastT = 0, holdT = 0, ac = null, slow = 0;
 const framed = (() => { try { return window.top !== window.self; } catch { return true; } })();
 /* o: {title, hint, slots() html, samples() list, onCode(code) result, ask(what, code, photo)}
-   A result is {ok, text, warn, lens, done, ask}. done runs after the screen has closed. ask: a person must say what the code does not say. */
+   A result is {ok, text, warn, keep, done, ask}. keep gets the id of the saved photo. done runs after the screen has closed.
+   ask: a person must say what the code does not say. */
 let odd = null;                                 // the box that waits for such an answer
 export const answer = () => { if (odd) job.ask(...odd); };
 export function openScan(o) {
@@ -76,7 +78,8 @@ export function openScan(o) {
 function draw() {
   const s = $('slots'); s.innerHTML = job.slots?.() || '';
   const n = s.querySelector('.slot:not(.ok)'); if (n) s.scrollLeft = n.offsetLeft - 16;   // the next box to scan is in view
-  $('samples').innerHTML = job.samples().map((x) => `<button type="button" class="b" data-a="samplebox" data-id="${esc(x.raw)}">${esc(x.label)}</button>`).join('');
+  $('samples').parentElement.hidden = OFFICE;   // sample boxes are only for the demo
+  $('samples').innerHTML = OFFICE ? '' : job.samples().map((x) => `<button type="button" class="b" data-a="samplebox" data-id="${esc(x.raw)}">${esc(x.label)}</button>`).join('');
 }
 function note(t, button) {
   const m = $('cmsg'); m.textContent = '';
@@ -119,7 +122,7 @@ async function step(st) {
     if (v.readyState >= 2 && v.videoWidth && Date.now() > holdT && !$('ask').open) {
       // Reads inside the frame. If that finds nothing for a while, every second look takes the whole picture.
       const all = Date.now() - since > 2500 && (turn ^= 1), p = pickCode(await detect(all ? resize(v, v.videoWidth, v.videoHeight, 1600) : aimed(v)));
-      if (p && !p.many && stream === st && !$('ask').open && (p.gtin + p.serial !== lastSn || Date.now() - lastT > 4000)) { lastSn = p.gtin + p.serial; lastT = since = Date.now(); holdT = lastT + 900; gotCode(p, resize(v, v.videoWidth, v.videoHeight, PHOTO.side)); }
+      if (p && !p.many && stream === st && !$('ask').open && (p.gtin + (p.serial || p.lot) !== lastSn || Date.now() - lastT > 4000)) { lastSn = p.gtin + (p.serial || p.lot); lastT = since = Date.now(); holdT = lastT + 900; gotCode(p, resize(v, v.videoWidth, v.videoHeight, PHOTO.side)); }
       slow = 0;
     }
   } catch { if (++slow > 5) { closeCam(); note('The scanner stopped. Use "Take photo" or type the serial number.'); return; } }
@@ -142,7 +145,7 @@ export function gotCode(p, pic, hand) {
   if (job.over) return;                         // the last box is done, the screen is closing
   const r = job.onCode(p); odd = r.ask ? [r.ask, p, pic] : null; $('eyeB').hidden = r.ask !== 'eye'; say(r); save(); draw();
   if (r.ask === 'new' || (r.ask && hand)) return answer();
-  if (r.lens && pic) keepPhoto(pic).then((id) => { const x = allLenses().find((y) => y.l.sn === p.serial && y.l.state === 'packed'); if (x) { x.l.photo = id; save(); } }).catch(() => { say({ ok: true, warn: true, text: 'Serial ' + p.serial + ' is saved, but the photo is not. Storage is full or blocked.' }); });
+  if (r.keep && pic) keepPhoto(pic).then((id) => { r.keep(id); save(); }).catch(() => { say({ ok: true, warn: true, text: 'Serial ' + p.serial + ' is saved, but the photo is not. Storage is full or blocked.' }); });
   if (r.done) { job.over = true; setTimeout(() => { closeScan(); r.done(); }, r.warn ? 1900 : 900); }
 }
 /* What a person types, or what a USB scanner types: a serial number or the full code of the label */

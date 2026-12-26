@@ -1,6 +1,6 @@
 /* Parts that every screen uses: icons, lens lines, form fields, messages, sheets and motion. */
-import { $, esc, ini, span, days, nDays, now, EV, METHODS, LIMIT } from './core.js';
-import { cy, full } from './lenslist.js';
+import { $, esc, ini, span, days, nDays, now, evName, rupees, METHODS, LIMIT, OFFICE } from './core.js';
+import { item, isOvd, modelNo, extras, full } from './items.js';
 import { fillPhotos } from './photos.js';
 
 export const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -12,11 +12,14 @@ export const av = (n) => `<span class="av" aria-hidden="true">${esc(ini(n))}</sp
 export const tag = (t, c = '') => `<span class="tag ${c}">${t}</span>`;
 /* what: read by screen readers only, so ten "Confirm" buttons do not all sound the same */
 export const btn = (a, t, id = '', c = '', ic = '', what = '') => `<button type="button" class="b ${c}" data-a="${a}" data-id="${esc(id)}">${ic && icon(ic)}${t}${what && `<span class="vh"> ${esc(what)}</span>`}</button>`;
-export const groupLens = (ls) => { const m = new Map(); ls.forEach((l) => { const k = [l.model, l.power, l.cyl || 0, l.kind].join('|'), g = m.get(k) || { ...l, n: 0 }; g.n++; m.set(k, g); }); return [...m.values()]; };
-const disc = (l) => `<span class="disc${l.kind === 'standby' ? ' sby' : ''}">${(+l.power).toFixed(1)}</span>`;
-export const lensLine = (l, n = 1, small = '') => `<span class="lr">${disc(l)}<span class="ln"><b>${esc(l.model)}</b>${n > 1 ? `<em>× ${n}</em>` : ''}${l.kind === 'standby' ? tag('Standby', 'y') : ''}${l.cyl ? `<small class="cy">Cylinder ${cy(l.cyl)}</small>` : ''}${small && `<small>${small}</small>`}</span></span>`;
-export const lensList = (ls) => `<div class="lrs">${groupLens(ls).map((g) => lensLine(g, g.n)).join('')}</div>`;
-export const lensText = (ls, brk = '\n') => groupLens(ls).map((g) => g.n + ' × ' + full(g) + (g.kind === 'standby' ? ' standby' : '')).join(brk);
+export const groupLens = (ls) => { const m = new Map(); ls.forEach((l) => { const k = [l.i, l.power, l.cyl || 0, l.size || '', l.axis || '', l.kind, l.price ?? ''].join('|'), g = m.get(k) || { ...l, n: 0 }; g.n += l.n || 1; m.set(k, g); }); return [...m.values()]; };
+const disc = (l) => isOvd(l) ? '<span class="disc ovd">OVD</span>' : `<span class="disc${l.kind === 'standby' ? ' sby' : ''}">${l.power < 0 ? '\u2212' : ''}${Math.abs(l.power).toFixed(1)}</span>`;
+/* Model number first, because that is what stands on the box */
+export const lensLine = (l, n = 1, small = '') => { const m = modelNo(l), name = item(l.i).name, x = extras(l), c = l.n && n < 2 ? l.n : n; return `<span class="lr">${disc(l)}<span class="ln"><b>${esc(m || name)}</b>${c > 1 ? `<em>× ${c}</em>` : ''}${l.kind === 'standby' ? tag('Standby', 'y') : ''}${m || x ? `<small class="cy">${esc([m && name, x].filter(Boolean).join(', '))}</small>` : ''}${small && `<small>${small}</small>`}</span></span>`; };
+export const priceText = (l) => l.price == null ? 'Default price' : 'Custom price ' + rupees(l.price);
+/* price: only for people who may see it. A default price is not shown as a number. */
+export const lensList = (ls, price) => `<div class="lrs">${groupLens(ls).map((g) => lensLine(g, g.n, price && g.price != null ? priceText(g) : '')).join('')}</div>`;
+export const lensText = (ls, brk = '\n') => groupLens(ls.map((l) => ({ ...l, price: null }))).map((g) => g.n + ' × ' + full(g) + (g.kind === 'standby' ? ' standby' : '')).join(brk);
 
 /* ---------- Status and time ---------- */
 const KIND = {
@@ -26,12 +29,12 @@ const KIND = {
 };
 export const kindIcon = (k, method) => k === 'dispatched' && method ? { hand: 'hand', bus: 'bus', courier: 'truck' }[method] : KIND[k][0];
 export const tone = (o) => KIND[o.status][1] || '';
-export const statusText = (o) => o.status === 'dispatched' ? 'Dispatched ' + METHODS[o.ship.method].toLowerCase() : o.status === 'packed' ? 'Packed' : EV[o.status];
+export const statusText = (o) => o.status === 'dispatched' ? 'Dispatched ' + METHODS[o.ship.method].toLowerCase() : o.status === 'packed' ? 'Packed' : evName(o, o.status);
 /* The ring has six parts, one for each step from ordered to closed */
 export const ring = (o, n, c = '', label = '') => `<span class="ring ${c}" style="--v:${n}"${label ? '' : ' aria-hidden="true"'}><progress max="6" value="${n}"${label && ` aria-label="Progress" aria-valuetext="${esc(label)}"`}></progress>${icon(kindIcon(o.status, o.ship?.method))}</span>`;
 export const ago = (t) => { const m = now() - t; return m < 6e4 ? 'Just now' : span(m) + ' ago'; };
 export const waited = (t) => { const d = days(t); return d >= LIMIT.manager ? tag('Late, ' + nDays(d), 'r') : d >= LIMIT.remind ? tag(nDays(d), 'a') : `<time datetime="${new Date(t).toISOString()}">${ago(t)}</time>`; };
-export const lateTag = (u) => u.late === 2 ? tag('Late, ' + nDays(u.d), 'r') : u.late ? tag(nDays(u.d), 'a') : `<span class="sm mut">${u.d ? nDays(u.d) : 'Today'}</span>`;
+export const lateTag = (u) => u.left ? tag(u.left, u.late === 2 ? 'r' : u.late ? 'a' : '') : u.late === 2 ? tag('Late, ' + nDays(u.d), 'r') : u.late ? tag(nDays(u.d), 'a') : `<span class="sm mut">${u.d ? nDays(u.d) : 'Today'}</span>`;
 
 /* ---------- Form fields ---------- */
 export const opts = (l, v) => l.map((x) => { const [k, t] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(k)}"${String(v) === String(k) ? ' selected' : ''}>${esc(t)}</option>`; }).join('');
@@ -41,15 +44,17 @@ export const input = (id, v = '', more = '') => `<input id="${id}" name="${id}" 
 export const val = (i) => $(i) ? $(i).value.trim() : '';
 export const radio = (n) => document.querySelector(`#sheet input[name=${n}]:checked`)?.value;
 export const seg = (name, legend, list, v) => `<fieldset><legend>${legend}</legend><div class="seg" style="--cols:${list.length}">${list.map(([k, t, ic]) => `<label><input type="radio" name="${name}" value="${k}"${v === k ? ' checked' : ''}>${ic ? icon(ic) : ''}<span>${t}</span></label>`).join('')}</div></fieldset>`;
-export const photoBox = (t, opt) => `<div class="photo" id="pfileF"><b id="photoT">${t}${opt ? ' <small>(optional)</small>' : ''}</b><div id="pprev"></div><div class="row"><label class="b" for="pfile">${icon('camera')}<span id="photoB">Take photo</span><input class="file" type="file" id="pfile" accept="image/*" capture="environment"></label>${btn('samplephoto', 'Use sample photo')}</div>${errP('pfile')}</div>`;
+export const photoBox = (t, opt) => `<div class="photo" id="pfileF"><b id="photoT">${t}${opt ? ' <small>(optional)</small>' : ''}</b><div id="pprev"></div><div class="row"><label class="b" for="pfile">${icon('camera')}<span id="photoB">Take photo</span><input class="file" type="file" id="pfile" accept="image/*" capture="environment"></label>${OFFICE ? '' : btn('samplephoto', 'Use sample photo')}</div>${errP('pfile')}</div>`;
 
 /* Firefox and Safari call an empty required field wrong from the start, unless told otherwise */
 export const notWrong = (root) => root.querySelectorAll('[required]').forEach((x) => x.setAttribute('aria-invalid', 'false'));
 const control = (id) => { const f = $(id); return f?.matches('fieldset') ? f.querySelector('input') : f; };
+/* A field that opens a list with a search box. It looks like the other fields. */
+export const pickField = (id, label, text, sub, a, data = '') => `<div class="f" id="${id}F"><span id="${id}L">${label}</span><button type="button" class="pf${text ? '' : ' none'}" id="${id}" data-a="${a}" data-id="${esc(data)}" aria-labelledby="${id}L ${id}V" aria-haspopup="dialog"><span id="${id}V"><b>${esc(text) || 'Select'}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${icon('down')}</button>${errP(id)}</div>`;
 export function mark(id, text) {
   const e = $(id + 'E'), c = control(id); if (!e || !c) return;
   if (e.textContent !== text) e.textContent = text;
-  c.setAttribute('aria-invalid', text ? 'true' : 'false');
+  if (c.matches('.pf')) c.classList.toggle('bad', !!text); else c.setAttribute('aria-invalid', text ? 'true' : 'false');
   const d = [$(id + 'H') && id + 'H', text && id + 'E'].filter(Boolean).join(' '); d ? c.setAttribute('aria-describedby', d) : c.removeAttribute('aria-describedby');
 }
 /* Rules: [field id, is it fine?, what to do]. Shows every problem at once and goes to the first one. */

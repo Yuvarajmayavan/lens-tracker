@@ -1,5 +1,5 @@
 /* Photos: big pictures live in the phone's IndexedDB, orders keep only the photo id. */
-import { $, S, DAY, esc, plural, alarm } from './core.js';
+import { $, S, OFFICE, DAY, esc, plural, alarm } from './core.js';
 
 export const PHOTO = { side: 1600, quality: .75 };
 let dbP = null; const urls = new Map();
@@ -24,18 +24,24 @@ export async function keepPhoto(canvas) {
   catch (e) { if (e?.name === 'QuotaExceededError') alarm('photos', 'Photo not saved. The storage on this phone is full.'); throw e; }
   alarm('photos', ''); navigator.storage?.persist?.().catch(() => {}); return id;
 }
+export const readPhoto = (id) => tx('readonly', (o) => o.get(id));
+let remote = async () => null; export const setRemote = (f) => { remote = f; };   // the office app gets photos of other phones
+const asked = new Map();
+/* A photo from another phone is fetched once and then kept here */
+const fetchPhoto = (id) => { if (!asked.has(id)) asked.set(id, remote(id).then(async (b) => { if (b) await tx('readwrite', (o) => o.put(b, id)).catch(() => {}); else asked.delete(id); return b; }, (e) => { asked.delete(id); throw e; })); return asked.get(id); };
 async function photoUrl(ref) {
   if (ref.startsWith('data:image/')) return ref;                    // photos saved by the first demo version
   if (urls.has(ref)) return urls.get(ref);
-  const b = ref === 'sample' ? await new Promise((ok) => samplePhoto().toBlob(ok, 'image/jpeg', .85)) : await tx('readonly', (o) => o.get(ref));
+  const b = ref === 'sample' ? await new Promise((ok) => samplePhoto().toBlob(ok, 'image/jpeg', .85)) : await readPhoto(ref).catch(() => null) || await fetchPhoto(ref);
   if (!b) return ''; const u = URL.createObjectURL(b); urls.set(ref, u); return u;
 }
+export const noPhoto = () => OFFICE ? 'The photo is still on the other phone. It comes when that phone is online.' : 'Photo is no longer on this phone';
 export const thumb = (ref, name) => ref ? `<button type="button" class="thumb" data-a="photo" data-id="${esc(ref)}" data-name="${esc(name)}" aria-label="Open photo ${esc(name)}"><img alt="" data-ref="${esc(ref)}"></button>` : '';
 export const fillPhotos = (root) => root.querySelectorAll('img[data-ref]').forEach(async (i) => {
   let u = ''; try { u = await photoUrl(i.dataset.ref); } catch { /* shown as missing below */ }
-  if (u) i.src = u; else i.closest('button')?.replaceWith(Object.assign(document.createElement('span'), { className: 'sm mut', textContent: 'Photo is no longer on this phone' }));
+  if (u) i.src = u; else i.closest('button')?.replaceWith(Object.assign(document.createElement('span'), { className: 'sm mut', textContent: noPhoto() }));
 });
-const refs = () => { const s = new Set(); S.orders.forEach((o) => { o.events.forEach((e) => s.add(e.photo)); o.lenses.forEach((l) => s.add(l.photo)); }); return s; };
+const refs = () => { const s = new Set((S.up || []).map((u) => u.id)); S.orders.forEach((o) => { o.events.forEach((e) => s.add(e.photo)); o.lenses.forEach((l) => s.add(l.photo)); }); return s; };
 /* Removes pictures that belong to no order, such as from a form that was closed. Waits a day so an open form is safe. */
 export async function tidyPhotos(all) {
   try {
