@@ -1,7 +1,7 @@
 /* Everything that opens from below: the history of an order, forms and the scan steps. */
 import {
   $, S, OFFICE, STAFF, ROLE, TYPES, HOLD, REJECT, STOP, METHODS, STEPS, FIRST_PIN, LIMIT, CHANGED, CAN, DAY, esc, me, role, now, iso, day, when, plural, and, span, srhT, no, find, allLenses, openLenses, save, run, create, look, team, canAssign, canUnconfirm, canStop,
-  ready, duty, isOpen, isBox, isCons, stepNo, waiting, evName, docKind, billUsed, customers, boxes, daysOut, daysLeft, leftText, finishBy, consOut, isLate, dueOn, wanted, noSby, missing, readNames, useNames, hash,
+  ready, duty, isOpen, isBox, isCons, stepNo, waiting, evName, docKind, billUsed, customers, boxes, daysOut, daysLeft, leftText, finishBy, consOut, isLate, dueOn, wanted, noSby, missing, RETURN, WAYS, invs, payable, payBy, payLeft, payLock, letterLock, letterLeft, letterOpen, blocked, nLeft, sameCust, settling, toCredit, toReplace, canReturn, readNames, useNames, hash,
 } from './core.js';
 import { items, item, isOvd, pw, cy, full, short, brief, modelNo, lensRows, addLenses, dropLens, readRows, sampleNo, findItem, codes } from './items.js';
 import { thumb, fillPhotos, usage } from './photos.js';
@@ -38,7 +38,8 @@ const shareRow = (txt, main) => { share.text = txt; return `<div class="acts"><a
 
 /* ---------- The full history of one order ---------- */
 const stamp = (o, k, t) => no(o) + '_' + k + '_' + new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, '-');
-const pics = (o, e) => e.k === 'invoiced' ? o.lenses.map((l) => thumb(l.photo, stamp(o, 'Label-' + l.sn, e.t))).join('') : thumb(e.photo, stamp(o, e.k === 'dispatched' ? (o.ship?.method === 'bus' ? 'Bus-slip' : 'POD') : e.k === 'delivered' ? 'Signed-copy' : 'Photo', e.t));
+const pics = (o, e) => e.k === 'invoiced' ? o.lenses.map((l) => thumb(l.photo, stamp(o, 'Label-' + l.sn, e.t))).join('') : ['pay'].includes(e.k) && !seesPrice(o) ? '' : thumb(e.photo, stamp(o, PIC[e.k] || (e.k === 'dispatched' ? (o.ship?.method === 'bus' ? 'Bus-slip' : 'POD') : e.k === 'delivered' ? 'Signed-copy' : 'Photo'), e.t));
+const PIC = { pay: 'Payment', letter: 'Feedback-letter', retask: 'Customer-letter', retpic: 'Damaged-lens', retsent: 'Return-slip' };
 /* What this person can do with this order now */
 function next(o) {
   const r = role(), n = me(), s = o.status, out = [], id = o.uid, at = o.lenses.some((l) => l.state === 'at');
@@ -47,12 +48,20 @@ function next(o) {
     if (s === 'dispatched' && o.ship.method !== 'hand') out.push(btn('deliver', 'Mark delivered', id, 'p big'));
     if (s === 'hold' && missing(o).length) out.push(btn('sbyans', o.hold.ask ? 'Decide about the standby' : 'Change answer', id, o.hold.ask ? 'p big' : 'big'));
     if (at) out.push(btn('reply', 'Used or not used?', id, 'p big'));
+    if (o.lenses.some((l) => l.state === 'rsend')) out.push(btn('retsent', 'Enter courier details', id, 'p big', 'truck'));
+    if (o.lenses.some(toReplace)) out.push(btn('replace', 'Order the replacement', id, 'p big'));
+    if (payable(o).some((e) => !e.p)) out.push(btn('pay', 'Add payment', id, settling(o) ? 'p big' : 'big', 'receipt'));
   }
   if (r === 'office') {
-    if (s === 'ordered') out.push(btn('confirm', 'Confirm', id, 'p big', 'check'), btn('hold', 'Hold', id, 'big'), btn('reject', 'Reject', id, 'd big'));
-    if (s === 'hold') out.push(btn('confirm', 'Stock is ready, confirm', id, 'p big'), btn('reject', 'Reject', id, 'd big'));
+    if (blocked(o) && ['ordered', 'hold'].includes(s)) out.push(btn('allow', 'Allow this order', id, 'p big'), btn('reject', 'Reject', id, 'd big'));
+    else if (s === 'ordered') out.push(btn('confirm', 'Confirm', id, 'p big', 'check'), btn('hold', 'Hold', id, 'big'), btn('reject', 'Reject', id, 'd big'));
+    if (s === 'hold' && !blocked(o)) out.push(btn('confirm', 'Stock is ready, confirm', id, 'p big'), btn('reject', 'Reject', id, 'd big'));
     if (s === 'confirmed') out.push(btn('bill', 'Scan and bill', id, 'p big', 'scan'));
-    if (['ordered', 'confirmed'].includes(s) && o.lenses.some(noSby)) out.push(btn('sbyask', 'No standby in stock', id, 'big'));
+    [...new Set(payable(o).filter((e) => e.p).map((e) => e.p.g))].forEach((g) => out.push(btn('paycheck', 'Check payment', g, 'p big', 'eye')));
+    if (o.lenses.some((l) => l.state === 'rask')) out.push(btn('retcheck', 'Check return', id, 'p big', 'eye'));
+    if (o.lenses.some(toCredit)) out.push(btn('credit', 'Credit note or replacement', id, 'p big', 'receipt'));
+    if (letterOpen(o)) out.push(btn('letter', 'Feedback submitted', id, 'p big', 'check'));
+    if (['ordered', 'confirmed'].includes(s) && !blocked(o) && o.lenses.some(noSby)) out.push(btn('sbyask', 'No standby in stock', id, 'big'));
     ['commercial', 'sample'].filter((as) => o.lenses.some((l) => l.state === 'used' && (l.as || 'commercial') === as)).forEach((as) => out.push(btn('usedbill', as === 'sample' ? 'Bill used sample lens' : 'Bill used lens', id + '/' + as, 'p big', 'receipt')));
     if (o.lenses.some((l) => l.state === 'at' && l.kind === 'standby' && !l.informed)) out.push(btn('inform', 'Inform ' + esc(o.owner), id, 'p big', 'bell'));
     else if (at) out.push(btn('reply', 'Enter the hospital\'s reply', id, 'big'));
@@ -65,6 +74,8 @@ function next(o) {
   }
   return out.join('');
 }
+/* The invoices of an order: paid, waiting, or open until when */
+const bills = (o) => { const l = invs(o), open = payable(o); return l.length ? `<section><h2>Payment</h2><ul class="det">${l.map((e) => { const n = payLeft(e), x = open.includes(e); return `<li class="lens"><span class="ln"><b>${esc(e.no)}</b><small>Invoice of ${day(e.d)}${x ? ', pay by ' + day(payBy(e)) : ''}${e.p ? '<br>Reference ' + esc(e.p.ref) : ''}${e.why ? '<br>Office: ' + esc(e.why) : ''}</small></span>${e.paid ? tag('Paid', 'g') : !x ? tag('Returned', 'g') : e.p ? tag('Office checks it', 'a') : tag(nLeft(n), n < 0 ? 'r' : n <= LIMIT.near ? 'a' : '')}</li>`; }).join('')}</ul>${role() === 'office' && open.length ? btn('paid', 'Mark as paid', o.uid) : ''}</section>` : ''; };
 const HOW = { sold: 'Sold', 'sample given': 'Sample given', invoiced: 'Billed', returned: 'Returned', 'not sent': 'Not sent' };
 export function detail(id) {
   const o = find(id) || view.old.find((x) => x.uid === id); if (!o) return; const r = role(), last = o.events.at(-1), late = isLate(o), c = late ? 'stop' : tone(o), n = stepNo(o) + 1, stop = tone(o) === 'stop', acts = find(id) ? next(o) : '';
@@ -75,7 +86,7 @@ export function detail(id) {
   };
   const rest = stop ? [] : STEPS.slice(stepNo(o) + 1).map((s) => `<li class="todo"><span class="dot">${icon(kindIcon(s[0]))}</span><div class="tx"><b>${name(s[0])}</b></div></li>`), price = seesPrice(o);
   const lensRow = (l) => {
-    const u = isOpen(l) && duty(o, l), more = [l.sn && 'Serial ' + esc(l.sn), l.expiry && 'Expiry ' + esc(l.expiry), l.lot && isOvd(l) && 'LOT ' + esc(l.lot), l.eye && 'Checked by eye', price && l.price != null && priceText(l), u ? `Now with ${esc(u.name)}: ${esc(u.why)}` : l.inv && 'Invoice ' + esc(l.inv), l.srh && esc(srhT(l.srh))].filter(Boolean);
+    const u = isOpen(l) && duty(o, l), more = [l.sn && 'Serial ' + esc(l.sn), l.expiry && 'Expiry ' + esc(l.expiry), l.lot && isOvd(l) && 'LOT ' + esc(l.lot), l.eye && 'Checked by eye', price && l.price != null && priceText(l), u ? `Now with ${esc(u.name)}: ${esc(u.why)}` : l.inv && 'Invoice ' + esc(l.inv), l.srh && esc(srhT(l.srh)), l.ret && (l.ret.k === 'damage' ? 'Damage: ' : 'Return: ') + esc(l.ret.why) + (l.ret.set ? l.ret.set === 'replace' ? ', replacement' : l.ret.no ? ', credit note ' + esc(l.ret.no) : '' : ''), l.gal && 'Photo from gallery'].filter(Boolean);
     return `<li class="lens">${lensLine(l, 1, more.join('<br>') || (isOvd(l) ? l.ok ? 'Counted' : 'Not counted yet' : 'Not scanned yet'))}${u ? lateTag(u) : l.how ? tag(HOW[l.how] || esc(l.how), 'g') : ''}</li>`;
   };
   const scanned = o.lenses.some(ready), out = consOut(o), days15 = out ? `<div class="meter ${daysLeft(o) < 0 ? 'r' : daysLeft(o) <= LIMIT.soon ? 'a' : ''}"><p><b>${daysLeft(o) < 0 ? esc(leftText(o)) : daysOut(o) ? `Day ${daysOut(o)} of ${LIMIT.cons}` : 'Dispatched today'}</b><span>Finish by ${day(finishBy(o))}</span></p><progress max="${LIMIT.cons}" value="${Math.min(LIMIT.cons, daysOut(o))}" aria-label="Days since dispatch"></progress></div>` : '';
@@ -85,9 +96,11 @@ export function detail(id) {
       ${o.type === 'sample' ? `<p>${tag(o.srh ? esc(srhT(o.srh)) : 'SRH number missing', o.srh ? '' : 'r')}</p>` : ''}
       <section><h2>Full history</h2><ol class="tl">${o.events.map(line).concat(rest).join('')}</ol></section>
       ${scanned ? `<section><h2>Lenses</h2><ul class="det">${o.lenses.map(lensRow).join('')}</ul></section>` : price && o.lenses.some((l) => l.price != null) ? `<section><h2>Price</h2>${lensList(o.lenses.filter((l) => l.price != null), true)}</section>` : ''}
+      ${price && !stop ? bills(o) : ''}
       ${o.pack && !stop ? `<section><div class="hd"><h2>Delivery</h2>${r === 'office' && canAssign(o) ? `<button type="button" class="lnk" data-a="assign" data-id="${o.uid}">Change<span class="vh"> delivery person</span></button>` : ''}</div><div class="who2"><p>${o.pack === o.deliv ? `${av(o.pack)}<span>${esc(o.pack)}<small>Packs and delivers</small></span>` : `${av(o.pack)}<span>${esc(o.pack)}<small>Packs</small></span></p><p>${av(o.deliv)}<span>${esc(o.deliv)}<small>Delivers</small></span>`}</p></div></section>` : ''}
       ${o.ship && /^https:\/\//.test(o.ship.link || '') ? `<a class="b" target="_blank" rel="noopener" href="${esc(o.ship.link)}">${icon('link')}Open courier tracking</a>` : ''}
       ${shareRow(message(o))}
+      ${r === 'sales' && o.owner === me() && o.lenses.some(canReturn) ? btn('ret', 'Return a billed lens', o.uid, '', 'undo') : ''}
       ${r === 'office' && canUnconfirm(o) ? btn('unconfirm', 'Undo confirm', o.uid, '', 'undo') : ''}${r === 'office' && canStop(o) ? btn('stop', o.status === 'dispatched' ? 'It came back, cancel order' : 'Cancel order', o.uid, 'd') : ''}${role() === 'sales' && o.owner === me() && ['ordered', 'hold', 'confirmed'].includes(o.status) ? btn('cancel', 'Cancel order', o.uid, 'd') : ''}`,
     foot: acts && `<div class="acts">${acts}</div>`,
   });
@@ -103,13 +116,29 @@ const cylPick = (id, v, first, x, more = '') => `<select id="${id}" name="${id}"
 let D = null;                                   // the order being written, also saved as a draft
 export const draft = () => D;
 const line = () => ({ i: '', power: '', cyl: '', size: '', axis: '', qty: 1, price: '', sb: 1, sp: '', sc: '' });   // sb: standby lenses for this lens, sp and sc: their power and cylinder when they differ
-const blank = () => ({ type: 'commercial', srh: '', cust: null, isNew: false, nn: '', nc: '', items: [line()], price: 'default', gst: false, way: '', due: '', dt: '', note: '', by: me() });
+const blank = () => ({ type: 'commercial', srh: '', cust: null, isNew: false, nn: '', nc: '', items: [line()], price: 'default', gst: false, way: '', due: '', dt: '', note: '', urgent: false, uwhy: '', by: me() });
 export function newOrder() { D = S.draft?.by === me() && S.draft.items?.every((i) => 'i' in i) ? { ...blank(), ...S.draft, items: S.draft.items.map((i) => ({ ...line(), ...i })) } : blank(); orderSheet(); }
 export function orderAgain(id) {
   const o = find(id), m = new Map(); o.lenses.filter((l) => l.kind === 'order').forEach((l) => { const k = full(l) + l.price; m.has(k) ? m.get(k).qty++ : m.set(k, { ...line(), sb: 0, i: l.i, power: l.power ?? '', cyl: l.cyl || '', size: l.size || '', axis: l.axis || '', qty: l.n || 1, price: l.price ?? '' }); });
   const all = [...m.values()], own = all.some((i) => i.price !== '');
   o.lenses.filter((l) => l.kind === 'standby').forEach((l) => { const same = all.filter((i) => i.i === l.i && i.sb < i.qty), i = same.find((x) => x.power === l.power && (+x.cyl || 0) === (l.cyl || 0)) || same[0]; if (!i) return; i.sb++; if (l.power !== i.power) i.sp = l.power; if ((l.cyl || 0) !== (+i.cyl || 0)) i.sc = l.cyl; });
   D = { ...blank(), type: o.type, srh: o.srh, cust: o.isNew ? null : o.cust, isNew: o.isNew, nn: o.isNew ? o.cust.name : '', nc: o.isNew ? o.cust.city : '', items: all, price: own ? 'custom' : 'default', gst: o.lenses.some((l) => l.gst), way: o.way || '', due: o.due || '', note: o.note, from: o.uid }; orderSheet();
+}
+/* The replacement of a lens that came back damaged. It is a normal order, but without a payment, so the lock does not stop it. */
+export function replace(id) {
+  const o = find(id), ls = o.lenses.filter(toReplace), m = new Map(); if (!ls.length) return finish(CHANGED);
+  ls.forEach((l) => { const k = full(l); m.has(k) ? m.get(k).qty++ : m.set(k, { ...line(), sb: 0, i: l.i, power: l.power ?? '', cyl: l.cyl || '', size: l.size || '', axis: l.axis || '' }); });
+  D = { ...blank(), cust: o.cust, items: [...m.values()], rep: { uid: id, no: no(o), sn: ls.map((l) => l.sn) } }; orderSheet();
+}
+/* Why this order cannot be placed now: {pay} or {letter}, or nothing */
+const custNow = () => D.isNew ? { hospital: [D.nn.trim().replace(/\s+/g, ' '), D.nc.trim().replace(/\s+/g, ' ')].filter(Boolean).join(', '), cust: {} } : D.cust ? { hospital: [D.cust.name, D.cust.city].filter(Boolean).join(', '), cust: D.cust } : null;
+const lockNow = () => { if (D.rep) return null; const c = custNow(), letter = D.type === 'sample' && letterLock(me()), pay = c && payLock(c); return letter || pay ? { letter, pay } : null; };
+let lockKey = '';
+function drawLock() {
+  const l = lockNow(), k = l ? (l.letter?.uid || '') + '|' + (l.pay ? l.pay.o.uid + l.pay.e.no + (l.pay.e.p ? 1 : 0) : '') : '', b = $('lock'); if (k !== lockKey || !b.dataset.on) {
+    lockKey = k; b.dataset.on = 1; b.innerHTML = !l ? '' : `<div class="info r">${l.letter ? `<p><b>New samples are locked.</b> The feedback letter for ${no(l.letter)}, ${esc(l.letter.hospital)}, is ${nLeft(letterLeft(l.letter))}. Give it to the office first.</p>` : ''}${l.pay ? `<p><b>This customer is locked.</b> Invoice ${esc(l.pay.e.no)} is ${nLeft(-l.pay.n)}. ${l.pay.e.p ? 'The office is checking the payment.' : 'Add the payment first.'}</p>` : ''}</div>${l.pay && !l.pay.e.p ? btn('pay', 'Add payment', l.pay.o.uid, '', 'receipt') : ''}${l.pay && !l.letter ? `<label class="tick"><input type="checkbox" id="urgent"${D.urgent ? ' checked' : ''}>Urgent surgery: ask the office to allow this one order</label>${field('uwhy', 'Why is it urgent?', input('uwhy', D.uwhy, 'required'))}` : ''}`;
+  }
+  b.hidden = !l; if ($('uwhyF')) $('uwhyF').hidden = !D.urgent; const f = document.querySelector('#sheet .sf .p'); if (f) f.textContent = l?.pay && !l.letter && D.urgent ? 'Ask the office' : 'Place order';
 }
 const itemText = (x) => x.kind === 'ovd' || x.sizes ? [x.name, x.small] : [x.id, x.name];
 const stepper = (id, v, min, max, d, i, k) => `<div class="step"><button type="button" data-a="less" data-id="${i}" data-k="${k}" aria-label="One less">${icon('minus')}</button><input id="${id}" name="${id}" ${d} type="number" inputmode="numeric" min="${min}" max="${max}" value="${esc(v)}" required><button type="button" data-a="more" data-id="${i}" data-k="${k}" aria-label="One more">${icon('plus')}</button></div>`;
@@ -130,7 +159,7 @@ const isLens = (i) => i.i && !isOvd(i);
 /* Shows only the fields this order needs, and the total */
 export function fitOrder() {
   const cons = D.type === 'consignment', sby = cons ? 0 : D.items.filter(isLens).reduce((a, i) => a + (+i.sb || 0), 0), lenses = D.items.filter(isLens).reduce((a, i) => a + (+i.qty || 0), 0), ovds = D.items.filter((i) => i.i && isOvd(i)).reduce((a, i) => a + (+i.qty || 0), 0), own = D.type === 'commercial' && D.price === 'custom';
-  $('srhF').hidden = D.type !== 'sample'; $('nnF').hidden = $('ncF').hidden = !D.isNew; $('consT').hidden = !cons; $('priceF').hidden = D.type !== 'commercial';
+  $('srhF').hidden = D.type !== 'sample'; $('nnF').hidden = $('ncF').hidden = !D.isNew; $('consT').hidden = !cons; $('priceF').hidden = D.type !== 'commercial' || !!D.rep;
   $('customF').hidden = !own; $('dtF').hidden = D.due !== 'pick';
   D.items.forEach((it, i) => {
     const x = item(it.i), name = it.i ? x.kind === 'ovd' ? x.name : short({ i: it.i, cyl: +it.cyl || null, size: it.size, power: it.power === '' ? null : +it.power }) : 'Item ' + (i + 1);
@@ -138,7 +167,7 @@ export function fitOrder() {
     $('r' + i + 'F').querySelector('label').textContent = name + ', price for 1';
     if (!isLens(it)) return; $('s' + i + 'F').hidden = cons; $('sp' + i + 'F').hidden = cons || !(+it.sb > 0); if (x.cyl) $('sc' + i + 'F').hidden = cons || !(+it.sb > 0);
   });
-  $('sum').textContent = and([lenses && plural(lenses, 'lens'), ovds && plural(ovds, 'OVD piece'), sby && sby + ' standby'].filter(Boolean)); S.draft = D; save();
+  $('sum').textContent = and([lenses && plural(lenses, 'lens'), ovds && plural(ovds, 'OVD piece'), sby && sby + ' standby'].filter(Boolean)); drawLock(); if (!D.rep) S.draft = D; save();
 }
 /* The usual times, and "Pick date and time" for all others. A time that is over is not offered. */
 const at = (days, h) => { const d = new Date(now()); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, h).getTime(); };
@@ -148,12 +177,13 @@ function orderSheet() {
   if (D.due && D.due !== 'pick' && !dues().some(([t]) => t === +D.due)) { if (+D.due > now()) D.dt = local(+D.due); D.due = +D.due > now() ? 'pick' : ''; }
   const c = D.isNew ? ['New customer', ''] : D.cust ? [D.cust.name, [D.cust.city, D.cust.code].filter(Boolean).join(', ')] : ['', ''];
   sheet({
-    title: D.from ? 'Order again' : 'New order', sub: D.from ? 'Corrects ' + no(find(D.from) || {}) : '',
-    body: `${seg('otype', 'Order type', Object.entries(TYPES), D.type)}
+    title: D.rep ? 'Replacement order' : D.from ? 'Order again' : 'New order', sub: D.rep ? 'For ' + D.rep.no + '. There is no payment for this lens' : D.from ? 'Corrects ' + no(find(D.from) || {}) : '',
+    body: `${D.rep ? `<p><b>${esc(D.cust.name)}</b>, ${esc(D.cust.city)}</p>${lensList(D.items.map((i) => ({ ...i, kind: 'order', n: i.qty, power: +i.power, cyl: +i.cyl || null })))}<div hidden>` : ''}${seg('otype', 'Order type', Object.entries(TYPES), D.type)}
       ${field('srh', 'SRH number', input('srh', D.srh, code), { hint: 'A sample order cannot go without it' })}
       ${pickField('hos', 'Hospital or doctor', c[0], c[1], 'pickhos')}
       ${field('nn', 'Name of the new customer', input('nn', D.nn, 'required autocapitalize="words"'))}${field('nc', 'City', input('nc', D.nc, 'required autocapitalize="words"'))}
-      <div><div class="lines" id="lines"></div><button type="button" class="lnk" data-a="addline">${icon('plus')}Add another item</button></div>
+      <div class="sb2" id="lock" tabindex="-1" hidden></div>
+      <div><div class="lines" id="lines"></div><button type="button" class="lnk" data-a="addline">${icon('plus')}Add another item</button></div>${D.rep ? '</div>' : ''}
       ${seg('oway', 'Preferred delivery', [['', 'Any'], ['hand', 'Hand'], ['bus', 'Bus'], ['courier', 'Courier']], D.way)}
       ${field('due', 'Deliver before', `<select id="due" name="due"><option value="">No deadline</option>${opts([...dues(), ['pick', 'Pick date and time']], D.due)}</select>`)}
       ${field('dt', 'Date and time', `<input id="dt" name="dt" type="datetime-local" min="${local(now())}" value="${esc(D.dt)}" required>`)}
@@ -191,12 +221,14 @@ function placeOrder() {
   const srh = D.srh.trim().toUpperCase(), cons = D.type === 'consignment', own = D.type === 'commercial' && D.price === 'custom', nn = D.nn.trim().replace(/\s+/g, ' '), nc = D.nc.trim().replace(/\s+/g, ' ');
   if (!check(['srh', D.type !== 'sample' || srh.length >= 3, 'Enter the SRH number.'], ['hos', !!D.cust || D.isNew, 'Select the hospital.'], ['nn', !D.isNew || nn, 'Enter the name.'], ['nc', !D.isNew || nc, 'Enter the city.'],
     ...D.items.flatMap((i, n) => { const x = item(i.i), iol = i.i && x.kind !== 'ovd', max = iol ? 50 : 999; return [['m' + n, !!i.i, 'Select the lens or OVD.'], ['m' + n, !cons || iol, 'A consignment is only for lenses.'], ...(iol ? [['p' + n, i.power !== '', 'Select the power.']] : []), ...(iol && x.cyl ? [['c' + n, !!i.cyl, 'Select the cylinder.']] : []), ...(iol && x.sizes ? [['z' + n, !!i.size, 'Select the size.']] : []), ['q' + n, Number.isInteger(+i.qty) && +i.qty >= 1 && +i.qty <= max, `Enter 1 to ${max}.`], ...(iol && !cons ? [['s' + n, i.sb !== '' && Number.isInteger(+i.sb) && +i.sb >= 0 && +i.sb <= +i.qty, `Enter 0 to ${+i.qty || 1}.`]] : []), ['r' + n, !own || i.price === '' || money(i.price) > 0, 'Enter the price as a number.']]; }))) return;
+  const lk = lockNow(), uwhy = D.uwhy.trim(); if (!check(['lock', !lk || (!lk.letter && D.urgent), 'locked'], ['uwhy', !lk || !D.urgent || uwhy, 'Write the reason for the office.'])) return;
   const due = dueOf(), pick = D.due === 'pick', f0 = pick ? 'dt' : 'due';
   if (!check([f0, !pick || due > 0, 'Choose the date and the time.'], [f0, !D.due || !(due <= now()), 'This time is over. Choose a later time.'], [f0, !D.due || !(due > now() + 60 * 864e5), 'Choose a date in the next 60 days.'])) return;
   if (own && D.items.every((i) => i.price === '')) return check(['r0', false, 'Enter the custom price, or choose Default price.']);
   const total = D.items.reduce((a, i) => a + (isOvd(i) ? 1 : +i.qty + (cons ? 0 : +i.sb)), 0); if (total > 60) return check(['q0', false, 'One order can have up to 60 boxes, with standby. Make two orders.']);
-  const o = create({ type: D.type, srh, cust: D.isNew ? { name: nn, city: nc } : D.cust, isNew: D.isNew, note: D.note.trim(), gst: D.gst, way: D.way, due: due || 0,
+  const o = create({ type: D.type, srh, cust: D.isNew ? { name: nn, city: nc } : D.cust, isNew: D.isNew, note: D.note.trim(), gst: D.gst, way: D.way, due: due || 0, ...(D.rep && { rep: D.rep.no }), ...(lk?.pay && { lock: { no: lk.pay.e.no, why: uwhy } }),
     items: D.items.map((i) => ({ i: i.i, qty: +i.qty, power: isOvd(i) ? null : +i.power, cyl: item(i.i).cyl ? +i.cyl : null, size: i.size, axis: i.axis, price: own && i.price !== '' ? money(i.price) : null, sb: cons || isOvd(i) ? 0 : +i.sb, sp: i.sp === '' ? null : +i.sp, sc: item(i.i).cyl && i.sc ? +i.sc : null })) });
+  if (D.rep) { const c = find(D.rep.uid); if (c) run(c, 'repl', { sn: D.rep.sn }); }
   const f = D.from && find(D.from); if (f && f.status === 'rejected') run(f, 'seen');
   const put = (k, ids) => { S.recent = { ...S.recent, [k]: [...new Set([...ids, ...(S.recent?.[k] || [])])].slice(0, 6) }; }; if (!o.isNew) put('cust', [keyOf(o.cust)]); put('item', D.items.map((i) => i.i));
   S.draft = D = null; save(); placed(o.uid);
@@ -265,6 +297,8 @@ const lotOf = (p) => 'HC26G' + String(Math.floor(1000 + Math.random() * 8999)) +
 const front = (l, nr = sampleNo(l)) => `01${nr}11${year() % 100}010117${(year() + 3) % 100}083110${lotOf(l.power)}<GS>21${newSn()}`;
 const back = (l) => `${newSn()} ${Math.abs(l.power).toFixed(1)} ${lotOf(l.power)} ${year() + 3}/08`;
 const NEAR = { HFYD: 'HFY', PLHFD6T: 'HFY', HFD6T: 'PLHFD6T', HFY: 'HFYD', ASHFY600: 'HSAS600', PLHFD6: 'HFD6', '3FLA6T': 'HFYD' };
+/* The 70 days count from the date on the invoice, and that date is day 1 */
+const invDate = (id) => field(id, 'Invoice date', `<input type="date" id="${id}" name="${id}" max="${iso(now())}" value="${iso(now())}" required>`, { hint: `Payment is due in ${LIMIT.pay} days, with this day` }), dateOk = (id) => val(id) <= iso(now()) && val(id) > iso(now() - 366 * DAY);
 export function billSheet(id) {
   const o = find(id), left = o.lenses.filter((l) => !l.sn && !isOvd(l)).length, count = o.lenses.filter((l) => isOvd(l) && !l.ok).length;
   const rows = `<ul class="slots">${o.lenses.map((l, k) => slot(l, ready(l), isOvd(l) ? btn('count', l.ok ? 'Undo' : 'Counted', o.uid + '/' + k, l.ok ? '' : 'go', '', item(l.i).name) : l.sn ? btn('unscan', 'Undo', o.uid + '/' + l.sn, '', '', 'serial ' + l.sn) : '')).join('')}</ul>`, own = o.lenses.filter((l) => l.price != null);
@@ -273,11 +307,11 @@ export function billSheet(id) {
   if (count) return sheet({ title: 'Scan and bill', sub: head(o), body: `${rows}<p class="mut sm">Count the OVD pieces, then tap Counted.</p>` });
   orderForm(o, {
     title: 'Scan and bill',
-    body: `${rows}${price}${field('dno', docKind(o) + ' number', input('dno', '', code), o.lenses.some((l) => l.kind === 'standby') ? { hint: 'Do not bill a standby lens now. It is billed only if the hospital uses it.' } : isCons(o) ? { hint: 'No invoice now. Each used lens is billed later.' } : {})}${people('pk', 'Who packs?')}${people('dl', 'Who delivers?', '', true)}`,
+    body: `${rows}${price}${field('dno', docKind(o) + ' number', input('dno', '', code), o.lenses.some((l) => l.kind === 'standby') ? { hint: 'Do not bill a standby lens now. It is billed only if the hospital uses it.' } : isCons(o) ? { hint: 'No invoice now. Each used lens is billed later.' } : {})}${o.type === 'commercial' && !o.rep ? invDate('ddate') : ''}${people('pk', 'Who packs?')}${people('dl', 'Who delivers?', '', true)}`,
     foot: go('Save and send to delivery'),
     submit: (c) => {
-      const nr = val('dno').toUpperCase(), p = radio('pk'), used = nr && billUsed(nr, c); if (!check(['dno', !!nr, `Enter the ${docKind(c).toLowerCase()} number.`], ['dno', !used, used], ['pk', !!p, 'Choose who packs this order.'])) return;
-      step(c, 'bill', { no: nr, pack: p, deliv: radio('dl') }, team);
+      const nr = val('dno').toUpperCase(), p = radio('pk'), used = nr && billUsed(nr, c); if (!check(['dno', !!nr, `Enter the ${docKind(c).toLowerCase()} number.`], ['dno', !used, used], ['ddate', !$('ddate') || dateOk('ddate'), 'Enter the date of the invoice, today or earlier.'], ['pk', !!p, 'Choose who packs this order.'])) return;
+      step(c, 'bill', { no: nr, d: val('ddate'), pack: p, deliv: radio('dl') }, team);
     },
   });
 }
@@ -294,7 +328,7 @@ export const scanBill = (id) => openScan({
   ask: (what, p, pic) => askLens(find(id), what, p, pic),
   onCode: (p) => {
     const o = find(id); if (o.status !== 'confirmed') return { text: CHANGED + '.' }; const r = look(o, p, p.eye); if (!r.ok || r.ask || r.same) return r;
-    const why = run(o, 'fill', { p: { serial: p.serial, gtin: p.gtin, power: p.power, expiry: p.expiry, lot: p.lot }, eye: p.eye }); if (why) return { text: why };
+    const why = run(o, 'fill', { p: { serial: p.serial, gtin: p.gtin, power: p.power, expiry: p.expiry, lot: p.lot }, eye: p.eye, gal: p.gal ? 1 : 0 }); if (why) return { text: why };
     r.keep = (photo) => { const c = find(id); if (c) run(c, 'label', { sn: p.serial, photo }); }; billSheet(id); if (o.lenses.every((l) => l.sn || isOvd(l))) r.done = () => $('dno')?.focus(); return r;
   },
 });
@@ -418,8 +452,8 @@ export function laterSheet(id) {
   });
 }
 export const usedSheet = (x) => { const [id, as] = x.split('/'), o = find(id), of = (c) => c.lenses.filter((l) => l.state === 'used' && (l.as || 'commercial') === as), ls = of(o); if (!ls.length) return finish(CHANGED); orderForm(o, {
-  title: 'Bill used lens', body: `<div class="lrs">${ls.map((l) => lensLine(l, 1, 'Serial ' + esc(l.sn))).join('')}</div><p class="info">${as === 'sample' ? 'Bill as <b>sample</b>, ' + esc(srhT(ls[0].srh)) : 'Bill as <b>commercial</b>, ' + esc([...new Set(ls.map(priceText))].map(low).join(', '))}</p>${field('uno', 'Invoice number', input('uno', '', code))}`, foot: go(`Save and close ${plural(ls.length, 'lens')}`),
-  submit: (c) => { const nr = val('uno').toUpperCase(), used = nr && billUsed(nr, c); if (!check(['uno', !!nr, 'Enter the invoice number.'], ['uno', !used, used])) return; step(c, 'usedbill', { sn: of(c).map((l) => l.sn), no: nr }, (y) => y.status === 'closed' ? 'Billed. The order is closed' : 'Billed and closed'); },
+  title: 'Bill used lens', body: `<div class="lrs">${ls.map((l) => lensLine(l, 1, 'Serial ' + esc(l.sn))).join('')}</div><p class="info">${as === 'sample' ? 'Bill as <b>sample</b>, ' + esc(srhT(ls[0].srh)) : 'Bill as <b>commercial</b>, ' + esc([...new Set(ls.map(priceText))].map(low).join(', '))}</p>${field('uno', 'Invoice number', input('uno', '', code))}${as === 'sample' ? '' : invDate('udate')}`, foot: go(`Save and close ${plural(ls.length, 'lens')}`),
+  submit: (c) => { const nr = val('uno').toUpperCase(), used = nr && billUsed(nr, c); if (!check(['uno', !!nr, 'Enter the invoice number.'], ['uno', !used, used], ['udate', !$('udate') || dateOk('udate'), 'Enter the date of the invoice, today or earlier.'])) return; step(c, 'usedbill', { sn: of(c).map((l) => l.sn), no: nr, d: val('udate') }, (y) => y.status === 'closed' ? 'Billed. The order is closed' : 'Billed and closed'); },
 }); };
 export const scanCollect = (x) => { const [id, sn] = x.split('/'); openScan({
   title: 'Collect lens', hint: 'Scan the box at ' + find(id).hospital + '.', samples: () => [{ label: 'Correct box, serial ' + sn, raw: sn }, { label: 'Wrong box, serial 900099001', raw: '900099001' }],
@@ -432,19 +466,116 @@ export const scanBack = () => openScan({
   onCode: (p) => {
     const x = allLenses().filter((y) => isBox(y.l, p)).sort((a, b) => (a.l.state === 'closed') - (b.l.state === 'closed'))[0];
     if (!x) return { text: 'Serial ' + (p.serial || '') + ' was never sent from this app. Check with the office stock.' };
+    if (canReturn(x.l)) return { text: 'Serial ' + p.serial + ' is billed in ' + no(x.o) + '. ' + x.o.owner + ' must first ask for the return in the app.' };
     if (x.l.state === 'closed') return { text: 'Serial ' + p.serial + ' is already closed as ' + HOW[x.l.how].toLowerCase() + ' in ' + no(x.o) + '.' };
+    if (x.l.state === 'rask') return { text: x.o.owner + ' asked to return this lens. Accept the return first.' };
     if (x.l.state === 'used') return { text: x.o.owner + ' marked this lens as used. Ask him before you take it back.' };
     if (!CAN.includes(x.l.state)) return { text: 'This lens has not left the office. See ' + no(x.o) + '.' };
-    const early = x.l.state === 'transit', why = run(x.o, 'back', { sn: p.serial }); return why ? { text: why } : { ok: true, warn: early, text: 'Serial ' + p.serial + ' is back from ' + x.o.hospital + '. Closed.' + (early ? ' It was never marked delivered. Cancel its bill in SAP.' : '') };
+    const early = x.l.state === 'transit', ret = !!x.l.ret, why = run(x.o, 'back', { sn: p.serial }); return why ? { text: why } : { ok: true, warn: early, text: 'Serial ' + p.serial + ' is back from ' + x.o.hospital + (ret && toCredit(x.l) ? '. Now make the credit note.' : '. Closed.') + (early ? ' It was never marked delivered. Cancel its bill in SAP.' : '') };
   },
 });
 
 /* ---------- Photos in a form ---------- */
-export function setPhoto(ref) {
-  if (!form || !$('pprev')) return; form.photo = ref; mark('pfile', '');
-  $('photoB').textContent = ref ? 'Take again' : 'Take photo';
-  $('pprev').innerHTML = ref && thumb(ref, 'New photo') + '<span class="mut sm">Tap the photo and check that the text is readable</span>'; fillPhotos($('pprev'));
+export function setPhoto(ref, n = '') {
+  if (!form || !$('pprev' + n)) return; form['photo' + n] = ref; mark('pfile' + n, '');
+  $('photoB' + n).textContent = ref ? 'Take again' : 'Take photo';
+  $('pprev' + n).innerHTML = ref && thumb(ref, 'New photo') + '<span class="mut sm">Tap the photo and check that the text is readable</span>'; fillPhotos($('pprev' + n));
 }
+
+/* ---------- Payment ---------- */
+const tick = (n, v, t, small, on = true) => `<label><input type="checkbox" name="${n}" value="${esc(v)}"${on ? ' checked' : ''}><span>${t}<small>${small}</small></span></label>`;
+const ticked = (id) => [...$(id).querySelectorAll(':checked')].map((x) => x.value), byOrder = (l) => { const m = new Map(); l.forEach(([u, n]) => m.set(u, [...(m.get(u) || []), n])); return [...m]; };
+const cut = (v) => { const i = v.indexOf('|'); return [v.slice(0, i), v.slice(i + 1)]; };
+/* Does the same step in several orders and closes the form */
+const runAll = (l, a, x, text) => { let bad = ''; l.forEach(([u, n]) => { const o = find(u); bad = (o ? run(o, a, x(n, o)) : CHANGED) || bad; }); save(); finish(bad || text); };
+/* Salesperson: one payment can cover several invoices of the same customer */
+export const paySheet = (id) => {
+  const o = find(id), all = S.orders.filter((x) => sameCust(x, o)).flatMap((x) => payable(x).filter((e) => !e.p).map((e) => ({ x, e }))).sort((a, b) => payLeft(a.e) - payLeft(b.e)); if (!all.length) return finish('The office is already checking this payment');
+  sheet({
+    title: 'Add payment', sub: esc(o.hospital),
+    body: `<fieldset class="pick" id="pin"><legend>Which invoices are paid?</legend>${all.map(({ x, e }) => tick('pin', x.uid + '|' + e.no, `<b>${esc(e.no)}</b>`, `${no(x)}, invoice of ${day(e.d)}, ${nLeft(payLeft(e))}${e.why ? '<br>Office: ' + esc(e.why) : ''}`, x === o)).join('')}${errP('pin')}</fieldset>
+      ${field('pref', 'Payment reference', input('pref', '', code), { hint: 'UTR, cheque or receipt number' })}${photoBox('Photo of the payment proof', false, true)}<p class="mut sm">The office checks it. Only then the invoice is paid and the lock opens.</p>`,
+    foot: go('Send to office'),
+    submit: () => {
+      const l = ticked('pin').map(cut); if (!check(['pin', l.length, 'Tick at least one invoice.'], ['pref', val('pref').length >= 3, 'Enter the payment reference.'], ['pfile', form.photo, 'Add a photo of the payment proof.'])) return;
+      const g = crypto.randomUUID?.().slice(0, 8) || String(Date.now()), ref = val('pref').toUpperCase(), photo = form.photo; runAll(byOrder(l), 'pay', (n) => ({ no: n, g, ref, photo }), 'The office will check the payment');
+    },
+  });
+};
+/* Office: is the money there? g: the payment */
+export function payCheck(g) {
+  const all = S.orders.flatMap((o) => payable(o).filter((e) => e.p?.g === g).map((e) => ({ o, e }))); if (!all.length) return finish(CHANGED); const { o, e: { p } } = all[0];
+  sheet({
+    title: 'Check payment', sub: `${esc(o.hospital)}${sap(o)}`,
+    body: `<p>Reference <b>${esc(p.ref)}</b>, from ${esc(o.events.findLast((e) => e.k === 'pay')?.who || o.owner)}</p><div class="pics">${thumb(p.photo, stamp(o, 'Payment', now()))}</div>
+      <div class="uses" id="uses">${all.map(({ o: x, e }, i) => `<fieldset class="use"><legend class="vh">${esc(e.no)}</legend><span class="ln"><b>${esc(e.no)}</b><small>${no(x)}, invoice of ${day(e.d)}, ${nLeft(payLeft(e))}</small></span><div class="seg" style="--cols:2">${[['used', 'Fully paid'], ['back', 'Still open']].map(([k, t]) => `<label><input type="radio" name="pv-${i}" data-v="${esc(x.uid + '|' + e.no)}" value="${k}"><span>${t}</span></label>`).join('')}</div></fieldset>`).join('')}</div>${errP('uses')}
+      ${field('pwhy', 'What is still open?', input('pwhy', '', 'required'), { hint: `For example: only a part is paid. ${esc(o.owner)} sees this`, hide: true })}`,
+    foot: go('Save'),
+    submit: () => {
+      const l = [...document.querySelectorAll('#uses input:checked')], why = val('pwhy'), some = l.some((i) => i.value === 'back'); if (l.length < all.length) { $('usesE').textContent = 'Choose Fully paid or Still open for every invoice.'; $('uses').querySelector('input').focus(); return; }
+      if (!check(['pwhy', !some || why, 'Write what is still open.'])) return; const yes = new Set(l.filter((i) => i.value === 'used').map((i) => i.dataset.v));
+      runAll(byOrder(l.map((i) => cut(i.dataset.v))), 'payok', (n, x) => ({ yes: n.filter((k) => yes.has(x.uid + '|' + k)), not: n.filter((k) => !yes.has(x.uid + '|' + k)), why }), some ? o.owner + ' sees what is still open' : 'Payment accepted');
+    },
+  });
+}
+export const fitPay = () => { $('usesE').textContent = ''; $('pwhyF').hidden = !document.querySelector('#uses input[value=back]:checked'); };
+/* The money is seen in the bank before the salesperson has sent a proof */
+export const paidSheet = (id) => { const o = find(id), all = payable(o); orderForm(o, {
+  title: 'Mark as paid', body: `<fieldset class="pick" id="pin"><legend>Which invoices are fully paid?</legend>${all.map((e) => tick('pin', e.no, `<b>${esc(e.no)}</b>`, `Invoice of ${day(e.d)}, ${nLeft(payLeft(e))}`, all.length === 1)).join('')}${errP('pin')}</fieldset>`, foot: go('Mark as paid'),
+  submit: (c) => { const yes = ticked('pin'); if (!check(['pin', yes.length, 'Tick at least one invoice.'])) return; step(c, 'payok', { yes, not: [], why: '' }, 'Payment saved'); },
+}); };
+export const allowSheet = (id) => { const o = find(id), l = payLock(o); orderForm(o, {
+  title: 'Allow this order?', body: `<div class="info r"><p>${l ? `Invoice ${esc(l.e.no)} is ${nLeft(-l.n)}. ` : ''}${esc(o.owner)}: ${esc(o.lock.why)}</p></div><p>Only this one order goes. The customer stays locked until the payment is in.</p>${field('awhy', 'Reason', input('awhy', '', 'required'), { hint: 'It is saved in the history with your name' })}`, foot: go('Allow this one order'),
+  submit: (c) => { if (!check(['awhy', !!val('awhy'), 'Write the reason.'])) return; step(c, 'allow', { why: val('awhy') }, 'Allowed. Now check the stock and confirm'); },
+}); };
+/* ---------- Feedback letter of a sample ---------- */
+export const letterSheet = (id) => { const o = find(id); orderForm(o, {
+  title: 'Feedback submitted?', body: `<p>${esc(o.owner)} gave the feedback letter for this sample to the office.</p>${photoBox('Photo of the letter', true, true)}<p class="mut sm">Cover the patient name before you take the photo.</p>`, foot: go('Feedback submitted'),
+  submit: (c) => step(c, 'letter', { photo: form.photo }, 'Feedback letter saved'),
+}); };
+
+/* ---------- Return of a billed lens ---------- */
+const ways = (v) => `<fieldset class="people" id="rhow"><legend>How does it come back?</legend>${[['collect', 'users', 'Delivery person collects it', 'The office chooses who'], ['self', 'hand', 'Salesperson brings it', 'To the office'], ['courier', 'truck', 'By courier', 'After the office accepts']].map(([k, ic, t, s]) => `<label><input type="radio" name="rhow" value="${k}"${v === k ? ' checked' : ''}><span class="av" aria-hidden="true">${icon(ic)}</span><span><b>${t}</b><small>${s}</small></span></label>`).join('')}${errP('rhow')}</fieldset>`;
+export function pickReturn() {
+  const all = S.orders.filter((o) => o.owner === me() && ['delivered', 'closed'].includes(o.status)).flatMap((o) => o.lenses.filter(canReturn).map((l) => ({ o, l })));
+  if (!all.length) return sheet({ title: 'Return a billed lens', body: '<p>No delivered lens is on this phone. For an older order, open the dashboard, search the serial or invoice number, and tap "Search older orders too".</p>' });
+  openPick({ title: 'Which lens comes back?', hint: 'Serial number, hospital or lens', none: 'Not found. Search older orders in the dashboard.', groups: [['Delivered lenses', all.map(({ o, l }) => ({ id: o.uid + '|' + l.sn, main: 'Serial ' + l.sn + ', ' + short(l), sub: o.hospital + ', ' + no(o), find: full(l) + ' ' + (o.doc?.no || '') + ' ' + (l.inv || '') }))]], done: (v) => retSheet(...cut(v)) });
+}
+/* An order from the search in the office Sheet is not on this phone yet */
+export const retOld = (id) => { const d = view.old.find((x) => x.uid === id); if (d && !find(id)) S.orders.push(d); retSheet(id); };
+export function retSheet(id, sn) {
+  const o = find(id), ls = o ? o.lenses.filter(canReturn) : []; if (!ls.length) return finish(CHANGED);
+  orderForm(o, {
+    title: 'Return a billed lens',
+    body: `<fieldset class="pick" id="rl"><legend>${ls.length > 1 ? 'Which lenses come back?' : 'This lens comes back'}</legend>${ls.map((l) => tick('rl', l.sn, `<b>${esc(full(l))}</b>`, 'Serial ' + esc(l.sn), ls.length === 1 || l.sn === sn)).join('')}${errP('rl')}</fieldset>
+      ${seg('rk', 'What is it?', [['return', 'Return'], ['damage', 'Damaged']], 'return')}
+      ${field('rwhy', 'Reason', `<select id="rwhy" name="rwhy" required><option value="">Select reason</option>${opts(RETURN)}</select>`)}${field('rrem', 'What is damaged?', input('rrem', '', 'required'), { hide: true })}
+      <div class="sb2" id="rdam" hidden>${photoBox('Letter of the customer, on the letterpad', false, true)}${photoBox('Photo of the damaged lens', true, true, '2')}<p class="mut sm">No patient name may be in a photo.</p></div>${ways('')}`,
+    foot: go('Ask the office'),
+    submit: (c) => {
+      const s = ticked('rl'), dam = radio('rk') === 'damage', r = val('rwhy'), rem = val('rrem'), how = radio('rhow');
+      if (!check(['rl', s.length, 'Tick the lens that comes back.'], ['rwhy', dam || r, 'Select a reason.'], ['rrem', !(dam || r === 'Other') || rem, 'Write it here.'], ['pfile', !dam || form.photo, 'Add a photo of the letter from the customer.'], ['rhow', !!how, 'Choose how it comes back.'])) return;
+      step(c, 'retask', { sn: s, k: dam ? 'damage' : 'return', why: dam || r === 'Other' ? rem : r, how, photo: dam ? form.photo : '', photo2: dam ? form.photo2 : '' }, 'The office will check the return');
+    },
+  });
+}
+export const fitRet = () => { const dam = radio('rk') === 'damage'; $('rdam').hidden = !dam; $('rwhyF').hidden = dam; $('rrem').closest('.f').hidden = !dam && val('rwhy') !== 'Other'; document.querySelector('label[for=rrem]').textContent = dam ? 'What is damaged?' : 'Reason in your words'; };
+const asks = (o) => o.lenses.filter((l) => l.state === 'rask');
+export const retCheck = (id) => { const o = find(id), ls = asks(o), r = ls[0]?.ret; if (!r) return finish(CHANGED); const pic = (k) => { const e = o.events.findLast((x) => x.k === k); return e && r.k === 'damage' ? thumb(e.photo, stamp(o, PIC[k], e.t)) : ''; }; orderForm(o, {
+  title: 'Check return', body: `<div class="lrs">${ls.map((l) => lensLine(l, 1, 'Serial ' + esc(l.sn))).join('')}</div><div class="info ${r.k === 'damage' ? 'r' : ''}"><p><b>${r.k === 'damage' ? 'Damaged' : 'Return'}</b>: ${esc(r.why)}</p></div><div class="pics">${pic('retask')}${pic('retpic')}</div>${ways(r.how)}<div id="rcol"${r.how === 'collect' ? '' : ' hidden'}>${people('col', 'Who collects it?')}</div>`,
+  foot: `${go('Accept return')}${btn('retno', 'Do not accept', id, 'd w')}`,
+  submit: (c) => { const how = radio('rhow'), who = radio('col') || ''; if (!check(['col', how !== 'collect' || who, 'Choose who collects it.'])) return; step(c, 'retok', { sn: asks(c).map((l) => l.sn), how, who }, (how === 'collect' ? who : c.owner) + ' sees it in his tasks'); },
+}); };
+export const retNo = (id) => { const o = find(id); orderForm(o, { title: 'Do not accept the return', body: field('nwhy', 'Reason', input('nwhy', '', 'required'), { hint: esc(o.owner) + ' sees this' }), foot: go('Do not accept', 'd2'), submit: (c) => { if (!check(['nwhy', !!val('nwhy'), 'Write the reason.'])) return; step(c, 'retno', { sn: asks(c).map((l) => l.sn), why: val('nwhy') }, c.owner + ' will see this'); } }); };
+export const retSent = (id) => { const o = find(id), of = (c) => c.lenses.filter((l) => l.state === 'rsend'); orderForm(o, {
+  title: 'Return by courier', body: `<div class="lrs">${of(o).map((l) => lensLine(l, 1, 'Serial ' + esc(l.sn))).join('')}</div>${field('rcou', 'Courier', input('rcou', 'Professional Courier', 'required'))}${field('rpod', 'POD number', input('rpod', '', code))}${photoBox('Photo of the POD copy', false, true)}`, foot: go('Sent to office'),
+  submit: (c) => { if (!check(['rcou', !!val('rcou'), 'Enter the courier name.'], ['rpod', !!val('rpod'), 'Enter the POD number.'], ['pfile', form.photo, 'Add a photo of the POD copy.'])) return; step(c, 'retsent', { sn: of(c).map((l) => l.sn), ref: val('rcou') + ', POD ' + val('rpod').toUpperCase(), photo: form.photo }, 'The office waits for the lens'); },
+}); };
+export const creditSheet = (id) => { const o = find(id), of = (c) => c.lenses.filter(toCredit); if (!of(o).length) return finish(CHANGED); orderForm(o, {
+  title: 'Settle the return', body: `<div class="lrs">${of(o).map((l) => lensLine(l, 1, 'Serial ' + esc(l.sn))).join('')}</div>${seg('cas', 'What does the customer get?', [['credit', 'Credit note'], ['replace', 'New lens']], 'credit')}${field('cno', 'Credit note number', input('cno', '', code))}<p id="crep" hidden>${esc(o.owner)} orders the new lens. The old invoice stays and must be paid. The new lens has no payment.</p>`, foot: go('Save'),
+  submit: (c) => { const as = radio('cas'), cn = val('cno').toUpperCase(); if (!check(['cno', as !== 'credit' || cn, 'Enter the credit note number.'])) return; step(c, 'credit', { sn: of(c).map((l) => l.sn), as, cn: as === 'credit' ? cn : '' }, (y) => as === 'credit' ? y.status === 'closed' ? 'Saved. The order is closed' : 'Credit note saved' : c.owner + ' can order the new lens'); },
+}); };
+export const fitCredit = (v) => { $('cnoF').hidden = v !== 'credit'; $('crep').hidden = v === 'credit'; };
 
 /* ---------- The person, PIN, staff and the office link ---------- */
 export const app = { version: 'dev', install: null, update: false };   // filled when the app starts

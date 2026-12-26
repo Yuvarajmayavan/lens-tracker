@@ -1,5 +1,5 @@
 /* Parts that every screen uses: icons, lens lines, form fields, messages, sheets and motion. */
-import { $, esc, ini, span, days, nDays, now, evName, rupees, METHODS, LIMIT, OFFICE, wish } from './core.js';
+import { $, esc, ini, span, days, nDays, now, evName, rupees, METHODS, LIMIT, OFFICE, wish, settling, payable, letterOpen } from './core.js';
 import { item, isOvd, modelNo, extras, full } from './items.js';
 import { fillPhotos } from './photos.js';
 
@@ -27,10 +27,11 @@ const KIND = {
   hold: ['pause', 'wait'], rejected: ['x', 'stop'], cancelled: ['x', 'stop'], wrong: ['alert', 'stop'], assigned: ['users'], unconfirmed: ['undo'], informed: ['bell'],
   used: ['eye'], notused: ['undo'], later: ['clock'], sentback: ['truck'], collected: ['box'], usedbill: ['receipt'], back: ['undo'],
   sbyask: ['alert', 'wait'], sbyans: ['chat'],
+  pay: ['receipt'], payok: ['done'], payno: ['alert'], letter: ['clip'], allowed: ['check'], retask: ['undo'], retpic: ['camera'], retok: ['check'], retno: ['x'], retsent: ['truck'], credit: ['receipt'], repl: ['lens'],
 };
 export const kindIcon = (k, method) => k === 'dispatched' && method ? { hand: 'hand', bus: 'bus', courier: 'truck' }[method] : KIND[k][0];
 export const tone = (o) => KIND[o.status][1] || '';
-export const statusText = (o) => o.status === 'dispatched' ? 'Dispatched ' + METHODS[o.ship.method].toLowerCase() : o.status === 'packed' ? 'Packed' : evName(o, o.status);
+export const statusText = (o) => o.status === 'dispatched' ? 'Dispatched ' + METHODS[o.ship.method].toLowerCase() : o.status === 'packed' ? 'Packed' : settling(o) ? payable(o).length ? 'Payment open' : letterOpen(o) ? 'Letter open' : 'Return open' : evName(o, o.status);
 /* The ring has six parts, one for each step from ordered to closed */
 export const ring = (o, n, c = '', label = '') => `<span class="ring ${c}" style="--v:${n}"${label ? '' : ' aria-hidden="true"'}><progress max="6" value="${n}"${label && ` aria-label="Progress" aria-valuetext="${esc(label)}"`}></progress>${icon(kindIcon(o.status, o.ship?.method))}</span>`;
 export const ago = (t) => { const m = now() - t; return m < 6e4 ? 'Just now' : span(m) + ' ago'; };
@@ -48,7 +49,8 @@ export const input = (id, v = '', more = '') => `<input id="${id}" name="${id}" 
 export const val = (i) => $(i) ? $(i).value.trim() : '';
 export const radio = (n) => document.querySelector(`#sheet input[name=${n}]:checked`)?.value;
 export const seg = (name, legend, list, v) => `<fieldset><legend>${legend}</legend><div class="seg" style="--cols:${list.length}">${list.map(([k, t, ic]) => `<label><input type="radio" name="${name}" value="${k}"${v === k ? ' checked' : ''}>${ic ? icon(ic) : ''}<span>${t}</span></label>`).join('')}</div></fieldset>`;
-export const photoBox = (t, opt) => `<div class="photo" id="pfileF"><b id="photoT">${t}${opt ? ' <small>(optional)</small>' : ''}</b><div id="pprev"></div><div class="row"><label class="b" for="pfile">${icon('camera')}<span id="photoB">Take photo</span><input class="file" type="file" id="pfile" accept="image/*" capture="environment"></label>${OFFICE ? '' : btn('samplephoto', 'Use sample photo')}</div>${errP('pfile')}</div>`;
+/* n: '2' for a second photo in the same form. gallery: the picture may also come from the phone, such as the screenshot of a payment */
+export const photoBox = (t, opt, gallery, n = '') => `<div class="photo" id="pfile${n}F"><b id="photoT${n}">${t}${opt ? ' <small>(optional)</small>' : ''}</b><div class="pprev" id="pprev${n}"></div><div class="row"><label class="b" for="pfile${n}">${icon('camera')}<span id="photoB${n}">Take photo</span><input class="file" type="file" id="pfile${n}" accept="image/*" capture="environment"></label>${gallery ? `<label class="b" for="pgal${n}">${icon('image')}From gallery<input class="file" type="file" id="pgal${n}" accept="image/*"></label>` : ''}${OFFICE ? '' : btn('samplephoto', 'Use sample photo', n)}</div>${errP('pfile' + n)}</div>`;
 
 /* Firefox and Safari call an empty required field wrong from the start, unless told otherwise */
 export const notWrong = (root) => root.querySelectorAll('[required]').forEach((x) => x.setAttribute('aria-invalid', 'false'));
@@ -98,7 +100,7 @@ export let form = null;                         // the open sheet: {submit, type
 let after = null;                               // message to show when the sheet has closed
 export function sheet({ title, sub = '', body, foot = '', submit, keep }) {
   const d = $('sheet'), top = keep && d.open ? d.querySelector('.sb').scrollTop : 0, t = submit ? 'form' : 'div';
-  form = { submit, typed: !!(keep && form?.typed), photo: keep ? form?.photo || '' : '' };
+  form = { submit, typed: !!(keep && form?.typed), photo: keep ? form?.photo || '' : '', photo2: keep ? form?.photo2 || '' : '' };
   d.innerHTML = `<${t} class="sc"${submit ? ' novalidate aria-labelledby="sheetT"' : ''}><header class="sh"><h1 id="sheetT" tabindex="-1" autofocus>${title}</h1>${sub && `<p>${sub}</p>`}<button type="button" class="ib" data-a="close" aria-label="Close">${icon('x')}</button></header><div class="sb">${body}</div>${foot && `<footer class="sf">${foot}</footer>`}</${t}>`;
   d.setAttribute('closedby', submit ? 'closerequest' : 'any');
   if (!d.open) { hideToast(); d.showModal(); } else if (!keep) $('sheetT').focus();

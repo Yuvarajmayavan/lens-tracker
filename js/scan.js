@@ -153,7 +153,8 @@ export function typed(v) {
   const p = IOLParser.parse(v.trim(), ''); if (p.kind === 'bad' || !p.serial) return say({ text: 'Enter the full serial number from the box.' });
   gotCode({ serial: p.serial, gtin: p.gtin, power: p.power, expiry: p.expiry, lot: p.lot }, null, true);
 }
-export async function photoCode(file) {
+/* gallery: the photo was not taken now. The history says so. */
+export async function photoCode(file, gallery) {
   say({ ok: true, warn: true, text: 'Reading the label…' }, true);
   try {
     const bmp = await createImageBitmap(file), W = bmp.width, H = bmp.height;
@@ -161,7 +162,7 @@ export async function photoCode(file) {
     for (const [x, y, w, h, m] of [[0, 0, W, H, 1600], [0, 0, W, H, 3200], [W * .2, H * .2, W * .6, H * .6, 2400], [0, 0, W, H, 800]]) {
       const p = pickCode(await readOwn(cut(x, y, w, h, m)));
       if (p?.many) return say({ text: 'More than one box is in the photo. Take one box at a time.' });
-      if (p) return gotCode(p, resize(bmp, W, H, PHOTO.side));
+      if (p) return gotCode(gallery ? { ...p, gal: 1 } : p, resize(bmp, W, H, PHOTO.side));
     }
     say({ text: 'No code found. Go closer to the square code and keep the phone steady, or type the serial number.' });
   } catch { say({ text: 'The photo could not be read. Type the serial number.' }); }

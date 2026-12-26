@@ -11,17 +11,20 @@ export let STAFF = FIRST_STAFF;                 // names set on this phone, or s
 export const setStaff = (v) => { STAFF = v; };
 export const FIRST_PIN = '1234';                // demo only: everyone starts with this, then changes it
 export const ROLE = { sales: 'Sales', office: 'Office', delivery: 'Delivery' };
-const DEMO_CUST = [['', 'Demo Eye Hospital', 'Chennai', ''], ['', 'Sample Eye Care', 'Tambaram', ''], ['', 'Test Eye Centre', 'Pondicherry', ''], ['', 'Trial Vision Hospital', 'Trichy', ''], ['', 'Model Eye Clinic', 'Salem', '']];
+const DEMO_CUST = [['', 'Demo Eye Hospital', 'Chennai', ''], ['', 'Sample Eye Care', 'Tambaram', ''], ['', 'Test Eye Centre', 'Pondicherry', ''], ['', 'Trial Vision Hospital', 'Trichy', ''], ['', 'Model Eye Clinic', 'Salem', ''], ['', 'Pilot Eye Centre', 'Madurai', '']];
 export const customers = () => (OFFICE ? S.lists?.cust || [] : DEMO_CUST).map(([code, name, city, by]) => ({ code, name, city, by }));
 export const TYPES = { commercial: 'Commercial', sample: 'Sample', consignment: 'Consignment' };
 export const HOLD = ['Lens not available', 'Waiting for stock transfer', 'Waiting for approval', 'Other'];
 const NO_SBY = 'Standby lens not available';
 export const REJECT = ['Customer not in list', 'Lens not available, no date', 'Wrong power or model', 'SRH number not valid', 'Payment pending', 'Duplicate order', 'Other'];
 export const STOP = ['Hospital cancelled', 'Wrong order', 'Wrong bill', 'Other'];
+export const RETURN = ['Not used', 'Wrong power or model', 'Surgery cancelled', 'Short expiry', 'Other'];
+export const WAYS = { collect: 'Delivery person', self: 'Salesperson', courier: 'Courier' };   // how a billed lens comes back
 export const METHODS = { hand: 'By hand', bus: 'By bus', courier: 'By courier' };
 /* Days. cons: a consignment must be finished this many days after dispatch. soon: warn when so many days are left. ask: from this day on it is a task for the salesperson.
+   pay: an invoice must be paid until this day, and the invoice date is day 1. letter: a sample needs its feedback letter so many days after dispatch. near: these two are a task when so many days are left.
    keep: finished orders stay on the phones of the office for so long. Older ones are still in the Sheet, and the search finds them. */
-export const LIMIT = { remind: 1, manager: 3, cons: 15, soon: 5, ask: 5, keep: 30 };
+export const LIMIT = { remind: 1, manager: 3, cons: 15, soon: 5, ask: 5, pay: 70, letter: 30, near: 10, keep: 30 };
 export const STEPS = [
   ['ordered', 'Ordered'], ['confirmed', 'Confirmed'], ['invoiced', 'Invoiced'],
   ['dispatched', 'Packed and dispatched'], ['delivered', 'Delivered'], ['closed', 'Closed'],
@@ -30,6 +33,8 @@ export const EV = {
   ...Object.fromEntries(STEPS), packed: 'Packed and handed over', assigned: 'Delivery person changed', hold: 'On hold',
   rejected: 'Rejected', cancelled: 'Cancelled', unconfirmed: 'Confirm undone', wrong: 'Wrong box stopped', informed: 'Salesperson informed',
   used: 'Used', notused: 'Not used', later: 'Not ready yet', sentback: 'Sent back by hospital', collected: 'Collected from hospital',
+  pay: 'Payment sent to office', payok: 'Payment accepted', payno: 'Payment still open', letter: 'Feedback submitted', allowed: 'Urgent order allowed',
+  retask: 'Return asked', retpic: 'Photo of the damaged lens', retok: 'Return accepted', retno: 'Return not accepted', retsent: 'Return sent', credit: 'Return settled', repl: 'Replacement ordered',
   sbyask: 'No standby in stock', sbyans: 'Answer about standby', usedbill: 'Used lens billed', back: 'Back in office',
 };
 /* A consignment leaves with a challan. The invoice comes later, only for the used lenses. */
@@ -77,7 +82,39 @@ export const daysOut = (o) => Math.round((midnight(now()) - midnight(o.ship.t)) 
 export const daysLeft = (o) => LIMIT.cons - daysOut(o);
 export const finishBy = (o) => midnight(o.ship.t) + LIMIT.cons * DAY + 432e5;
 export const leftText = (o) => { const n = daysLeft(o); return n < 0 ? plural(-n, 'day') + ' over' : n === 0 ? 'last day' : plural(n, 'day') + ' left'; };
-export const consOut = (o) => isCons(o) && !!o.ship && !['closed', 'cancelled'].includes(o.status);
+export const consOut = (o) => isCons(o) && !!o.ship && !['closed', 'cancelled'].includes(o.status) && o.lenses.some((l) => l.state !== 'closed' && !l.ret);
+
+/* ---------- Lens out: the payment comes in, or the lens comes in. For a sample the feedback letter comes in. ----------
+   o.inv: the invoices that must be paid: {no, d: date, used: 1 for a lens that was billed later, p: {g, ref, photo} waits for the office, why: what is still open, paid}
+   l.ret: a billed lens that comes back: {k: return or damage, why, how, was: how it was closed before, set: credit or replace, no, rep: 1 = replacement not ordered yet} */
+const gone = (l) => l.state === 'closed' && ['returned', 'not sent'].includes(l.how) && (!l.ret || l.ret.set === 'credit');
+export const toCredit = (l) => !!l.ret && l.state === 'closed' && l.how === 'returned' && !l.ret.set;
+export const toReplace = (l) => l.ret?.rep === 1;
+export const canReturn = (l) => !!l.sn && l.state === 'closed' && ['sold', 'invoiced', 'sample given'].includes(l.how);
+const isSample = (o, l) => (l.as || (o.type === 'sample' ? 'sample' : '')) === 'sample';
+/* Orders that were billed before the app knew payments have no list yet. Their invoices are found in the history. */
+export const invs = (o) => {
+  if (o.inv) return o.inv; const on = (f) => iso((o.events.find(f) || o.events.at(-1)).t), out = [];
+  if (o.type === 'commercial' && o.doc && !o.rep) out.push({ no: o.doc.no, d: on((e) => e.k === 'invoiced') });
+  o.lenses.forEach((l) => { if (l.inv && l.as !== 'sample' && !out.some((e) => e.no === l.inv)) out.push({ no: l.inv, d: on((e) => e.k === 'usedbill' && e.note.includes(l.inv)), used: 1 }); }); return out;
+};
+const billedOn = (o, e) => o.lenses.filter((l) => e.used ? l.inv === e.no : l.kind === 'order' && !l.inv);
+export const payable = (o) => ['rejected', 'cancelled'].includes(o.status) ? [] : invs(o).filter((e) => !e.paid && billedOn(o, e).some((l) => !gone(l)));
+export const payBy = (e) => midnight(new Date(e.d + 'T00:00').getTime()) + (LIMIT.pay - 1) * DAY + 432e5;
+export const payLeft = (e) => LIMIT.pay - 1 - Math.round((midnight(now()) - new Date(e.d + 'T00:00').getTime()) / DAY);
+export const payWorst = (o) => Math.min(...payable(o).map(payLeft));   // no invoice open: Infinity
+export const letterOpen = (o) => o.type === 'sample' && !!o.ship && !o.letter && !['closed', 'cancelled'].includes(o.status) && o.lenses.some((l) => l.kind === 'order' && !gone(l));
+export const letterLeft = (o) => LIMIT.letter - daysOut(o);
+export const letterBy = (o) => midnight(o.ship.t) + LIMIT.letter * DAY + 432e5;
+export const nLeft = (n) => n < 0 ? plural(-n, 'day') + ' over' : n === 0 ? 'last day' : plural(n, 'day') + ' left';
+/* Every lens is finished, only the money, the letter or a credit note is missing */
+export const settling = (o) => o.status === 'delivered' && o.lenses.every((l) => l.state === 'closed');
+export const sameCust = (a, b) => a.hospital.toLowerCase() === b.hospital.toLowerCase() || (!!a.cust?.code && a.cust.code === b.cust?.code);
+/* The oldest unpaid invoice of this customer when it is over the limit. It stops every new order for this customer, from every salesperson. */
+export const payLock = (c) => S.orders.filter((o) => sameCust(o, c)).flatMap((o) => payable(o).map((e) => ({ o, e, n: -payLeft(e) }))).filter((x) => x.n > 0).sort((a, b) => b.n - a.n)[0];
+/* A late feedback letter stops every new sample of this salesperson */
+export const letterLock = (n) => S.orders.filter((o) => o.owner === n && letterOpen(o) && letterLeft(o) < 0).sort((a, b) => letterLeft(a) - letterLeft(b))[0];
+export const blocked = (o) => !!o.lock && !o.lock.ok && !!payLock(o);   // an urgent order that the office has not allowed yet
 
 /* ---------- Saving on this phone ---------- */
 let saved = '';                                 // the text this window last saw in storage
@@ -91,7 +128,7 @@ function merge(mine, theirs) {
   mine.orders.forEach((o) => { const t = m.get(o.uid); if (!t || (o.rev || 0) > (t.rev || 0) || ((o.rev || 0) === (t.rev || 0) && o.events.length >= t.events.length)) m.set(o.uid, o); });
   mine.orders = [...m.values()].sort((a, b) => b.events[0].t - a.events[0].t);
   mine.seq = Math.max(mine.seq || 0, theirs.seq || 0);
-  if (OFFICE) { for (const k in theirs.q) if (!mine.q[k] || theirs.q[k].acts.length > mine.q[k].acts.length) mine.q[k] = theirs.q[k]; theirs.up.forEach((u) => { if (!mine.up.some((x) => x.id === u.id)) mine.up.push(u); }); mine.ver = Math.min(mine.ver, theirs.ver); }
+  if (OFFICE) { for (const k in theirs.q) if (!mine.q[k] || theirs.q[k].acts.length > mine.q[k].acts.length) mine.q[k] = theirs.q[k]; theirs.up.forEach((u) => { if (!mine.up.some((x) => x.id === u.id && x.uid === u.uid)) mine.up.push(u); }); mine.ver = Math.min(mine.ver, theirs.ver); }
 }
 export function save() {
   let j = JSON.stringify(S);
@@ -157,11 +194,11 @@ export function look(o, p, eye) {
    so a step can be repeated on a newer copy of the order that another phone has changed. */
 export const CHANGED = 'Another person changed this order. Please check it again';
 const need = (o, ...s) => s.includes(o.status) ? '' : CHANGED;
-const list = (o) => o.lenses.filter((l) => l.sn).map((l) => l.sn + (l.kind === 'standby' ? ' (standby)' : '') + (l.eye ? ' (checked by eye)' : '')).join(', ');
+const list = (o) => o.lenses.filter((l) => l.sn).map((l) => l.sn + (l.kind === 'standby' ? ' (standby)' : '') + (l.eye ? ' (checked by eye)' : '') + (l.gal ? ' (photo from gallery)' : '')).join(', ');
 const serials = (ls) => 'Serial ' + ls.map((l) => l.sn).join(', ');
 const tidy = (o) => {
-  if (!['delivered', 'dispatched'].includes(o.status) || !o.lenses.every((l) => l.state === 'closed')) return;
-  const early = o.status === 'dispatched'; o.status = 'closed'; o.events.push({ k: 'closed', t: now() + 1, who: '', note: early ? 'Came back without delivery' : 'Every lens is billed, given or returned' });
+  if (!['delivered', 'dispatched'].includes(o.status) || !o.lenses.every((l) => l.state === 'closed') || payable(o).length || letterOpen(o) || o.lenses.some((l) => toCredit(l) || toReplace(l))) return;
+  const early = o.status === 'dispatched'; o.status = 'closed'; o.events.push({ k: 'closed', t: now() + 1, who: '', note: early ? 'Came back without delivery' : 'Nothing is open any more' });
 };
 export const team = (o) => o.pack === o.deliv ? 'Packing and delivery by ' + o.pack : 'Packing by ' + o.pack + ', delivery by ' + o.deliv;
 export const canAssign = (o) => ['invoiced', 'packed'].includes(o.status) || (o.status === 'dispatched' && o.ship.method === 'hand');
@@ -184,7 +221,7 @@ export const STEP = {
     else { ls.forEach((l, i) => { [l.power, l.cyl] = x.p[i]; delete l.miss; }); t = 'Send this standby: ' + and(ls.map(brief)); }
     o.status = o.hold.from; o.hold = null; o.sby = t; log(o, 'sbyans', 'sales', t);
   } },
-  confirm: { no: (o, x) => need(o, 'ordered', 'hold') || (o.hold?.ask && !x.found ? CHANGED : ''), go(o) { o.status = 'confirmed'; o.hold = null; missing(o).forEach((l) => { delete l.miss; }); log(o, 'confirmed', 'office'); } },
+  confirm: { no: (o, x) => need(o, 'ordered', 'hold') || (o.hold?.ask && !x.found ? CHANGED : blocked(o) ? 'This customer is locked. Allow the urgent order first.' : ''), go(o) { o.status = 'confirmed'; o.hold = null; missing(o).forEach((l) => { delete l.miss; }); log(o, 'confirmed', 'office'); } },
   unconfirm: { no: (o) => canUnconfirm(o) ? '' : 'Boxes are already scanned, so this cannot be undone', go(o) { o.status = 'ordered'; log(o, 'unconfirmed', 'office', 'Back in new orders'); } },
   hold: { no: (o) => need(o, 'ordered', 'hold'), go(o, x) { o.status = 'hold'; o.hold = { reason: x.reason, date: x.date }; log(o, 'hold', 'office', x.reason + ', expected ' + day(x.date) + (x.rem ? '. ' + x.rem : '')); } },
   reject: { no: (o) => need(o, 'ordered', 'hold'), go(o, x) { o.status = 'rejected'; o.reason = x.reason; o.seen = false; o.lenses.forEach((l) => { delete l.miss; if (l.sn) clear(l); }); log(o, 'rejected', 'office', x.reason + (x.rem ? '. ' + x.rem : '')); } },
@@ -194,14 +231,14 @@ export const STEP = {
   stop: { no: (o) => canStop(o) ? '' : CHANGED, go(o, x) { o.status = 'cancelled'; o.lenses.forEach((l) => { put(l, 'closed'); l.how = 'not sent'; }); log(o, 'cancelled', 'office', x.reason + (x.rem ? '. ' + x.rem : '') + '. The boxes go back to stock'); } },
   fill: { no: (o, x) => { const s = need(o, 'confirmed'); if (s) return s; const r = look(o, x.p, x.eye); return r.ok && !r.ask ? '' : r.text; }, go(o, x) {
     const r = look(o, x.p, x.eye); if (r.same) return; const l = o.lenses[r.k], p = x.p;
-    Object.assign(l, { sn: p.serial, expiry: p.expiry || '', lot: p.lot || '', gtin: p.gtin || '', eye: !!x.eye, photo: '' }, r.set); put(l, 'packed');
+    Object.assign(l, { sn: p.serial, expiry: p.expiry || '', lot: p.lot || '', gtin: p.gtin || '', eye: !!x.eye, photo: '', ...(x.gal && { gal: 1 }) }, r.set); put(l, 'packed');
   } },
   label: { no: () => '', go(o, x) { const l = o.lenses.find((y) => y.sn === x.sn); if (l) l.photo = x.photo; } },
   unscan: { no: (o) => need(o, 'confirmed'), go(o, x) { const l = at(o, x.sn, 'packed'); if (l) clear(l); } },
   count: { no: (o) => need(o, 'confirmed'), go(o, x) { const l = o.lenses[x.k]; if (!l) return; l.ok = x.on; l.lot = x.lot || ''; put(l, x.on ? 'packed' : 'slot'); } },
   bill: { no: (o, x) => need(o, 'confirmed') || (o.lenses.every(ready) ? billUsed(x.no, o) : CHANGED), go(o, x) {
-    o.status = 'invoiced'; o.doc = { kind: docKind(o), no: x.no }; o.pack = x.pack; o.deliv = x.deliv || x.pack;
-    log(o, 'invoiced', 'office', [o.doc.kind + ' ' + x.no, list(o) && 'Serial ' + list(o), team(o)].filter(Boolean).join('. '));
+    o.status = 'invoiced'; o.doc = { kind: docKind(o), no: x.no }; o.pack = x.pack; o.deliv = x.deliv || x.pack; if (o.type === 'commercial') o.inv = o.rep ? [] : [{ no: x.no, d: x.d || iso(now()) }];
+    log(o, 'invoiced', 'office', [o.doc.kind + ' ' + x.no + (x.d && x.d !== iso(now()) ? ' of ' + day(x.d) : ''), list(o) && 'Serial ' + list(o), team(o)].filter(Boolean).join('. '));
   } },
   assign: { no: (o) => canAssign(o) ? '' : CHANGED, go(o, x) { o.pack = x.pack; o.deliv = x.deliv || x.pack; log(o, 'assigned', 'office', team(o)); } },
   wrong: { no: (o) => need(o, 'invoiced'), go(o, x) { log(o, 'wrong', 'delivery', 'Serial ' + (x.sn || 'not read') + ' does not belong to this order'); } },
@@ -225,14 +262,43 @@ export const STEP = {
   } },
   later: { no: (o, x) => x.sn.every((sn) => at(o, sn, 'at')) ? '' : CHANGED, go(o, x) { const ls = x.sn.map((sn) => at(o, sn, 'at')); ls.forEach((l) => { l.follow = x.date; l.informed = true; l.since = now(); }); log(o, 'later', AS?.role || role() || 'sales', serials(ls) + '. Ask again on ' + day(x.date)); } },
   usedbill: { no: (o, x) => x.sn.every((sn) => at(o, sn, 'used')) ? billUsed(x.no, o) : CHANGED, go(o, x) {
-    const ls = x.sn.map((sn) => at(o, sn, 'used')), sample = ls[0].as === 'sample'; ls.forEach((l) => { put(l, 'closed'); l.how = sample ? 'sample given' : 'invoiced'; l.inv = x.no; });
+    const ls = x.sn.map((sn) => at(o, sn, 'used')), sample = ls[0].as === 'sample', was = invs(o); if (!sample && !was.some((e) => e.no === x.no)) o.inv = [...was, { no: x.no, d: x.d || iso(now()), used: 1 }]; ls.forEach((l) => { put(l, 'closed'); l.how = sample ? 'sample given' : 'invoiced'; l.inv = x.no; });
     log(o, 'usedbill', 'office', (sample ? 'Sample invoice ' : 'Invoice ') + x.no + '. ' + serials(ls)); tidy(o);
   } },
   collect: { no: (o, x) => at(o, x.sn, 'collect') ? '' : 'This lens is already collected.', go(o, x) { put(at(o, x.sn, 'collect'), 'collected'); log(o, 'collected', 'delivery', 'Serial ' + x.sn); } },
-  back: { no: (o, x) => at(o, x.sn, ...CAN) ? '' : CHANGED, go(o, x) { const l = at(o, x.sn, ...CAN); put(l, 'closed'); l.how = 'returned'; log(o, 'back', 'office', 'Serial ' + x.sn); if (o.lenses.every((y) => y.state === 'closed' || isOvd(y))) o.lenses.forEach((y) => { if (y.state === 'transit') { put(y, 'closed'); y.how = 'returned'; } }); tidy(o); } },
+  back: { no: (o, x) => at(o, x.sn, ...CAN) ? '' : CHANGED, go(o, x) { const l = at(o, x.sn, ...CAN); put(l, 'closed'); l.how = 'returned'; if (l.ret && (isSample(o, l) || o.rep)) l.ret.set = 'credit'; log(o, 'back', 'office', 'Serial ' + x.sn); if (o.lenses.every((y) => y.state === 'closed' || isOvd(y))) o.lenses.forEach((y) => { if (y.state === 'transit') { put(y, 'closed'); y.how = 'returned'; } }); tidy(o); } },
+
+  /* Payment. The salesperson sends the proof, the office looks at it, and only then the invoice is paid. One payment (g) can cover invoices of several orders. */
+  pay: { no: (o, x) => x.no.every((n) => payable(o).some((e) => e.no === n && !e.p)) ? '' : CHANGED, go(o, x) {
+    o.inv = invs(o).map((e) => x.no.includes(e.no) ? { ...e, why: '', p: { g: x.g, ref: x.ref, photo: x.photo } } : e); log(o, 'pay', 'sales', x.no.join(', ') + '. Reference ' + x.ref, x.photo);
+  } },
+  payok: { no: (o, x) => [...x.yes, ...x.not].every((n) => payable(o).some((e) => e.no === n)) ? '' : CHANGED, go(o, x) {
+    o.inv = invs(o).map((e) => x.yes.includes(e.no) ? { ...e, p: null, why: '', paid: 1 } : x.not.includes(e.no) ? { ...e, p: null, why: x.why } : e);
+    if (x.yes.length) log(o, 'payok', 'office', x.yes.join(', ')); if (x.not.length) log(o, 'payno', 'office', x.not.join(', ')); tidy(o);
+  } },
+  letter: { no: (o) => letterOpen(o) ? '' : CHANGED, go(o, x) { o.letter = now(); log(o, 'letter', 'office', '', x.photo); tidy(o); } },
+  allow: { no: (o) => need(o, 'ordered', 'hold') || (o.lock && !o.lock.ok ? '' : CHANGED), go(o, x) { o.lock = { ...o.lock, ok: 1 }; log(o, 'allowed', 'office', 'Only this one order. ' + x.why); } },
+
+  /* A billed lens comes back. The salesperson asks, the office accepts, and the box scan proves that it is here. */
+  retask: { no: (o, x) => ['delivered', 'closed'].includes(o.status) && x.sn.every((sn) => canReturn(o.lenses.find((l) => l.sn === sn) || {})) ? '' : CHANGED, go(o, x) {
+    const ls = x.sn.map((sn) => at(o, sn, 'closed')); o.status = 'delivered'; ls.forEach((l) => { l.ret = { k: x.k, why: x.why, how: x.how, was: l.how, set: '' }; l.no = ''; put(l, 'rask'); });
+    log(o, 'retask', 'sales', (x.k === 'damage' ? 'Damage: ' : '') + x.why + '. ' + serials(ls) + '. ' + WAYS[x.how], x.photo); if (x.photo2) log(o, 'retpic', 'sales', '', x.photo2);
+  } },
+  retok: { no: (o, x) => x.sn.every((sn) => at(o, sn, 'rask')) ? '' : CHANGED, go(o, x) {
+    const ls = x.sn.map((sn) => at(o, sn, 'rask')); ls.forEach((l) => { l.ret.how = x.how; if (x.how === 'collect') { put(l, 'collect'); l.collector = x.who; } else put(l, x.how === 'self' ? 'returning' : 'rsend'); });
+    log(o, 'retok', 'office', serials(ls) + '. ' + (x.how === 'collect' ? x.who + ' to collect' : x.how === 'self' ? o.owner + ' to bring it' : o.owner + ' to send it by courier'));
+  } },
+  retno: { no: (o, x) => x.sn.every((sn) => at(o, sn, 'rask')) ? '' : CHANGED, go(o, x) { const ls = x.sn.map((sn) => at(o, sn, 'rask')); ls.forEach((l) => { put(l, 'closed'); l.how = l.ret.was; delete l.ret; l.no = x.why; }); log(o, 'retno', 'office', x.why + '. ' + serials(ls)); tidy(o); } },
+  retseen: { no: () => '', go(o) { o.lenses.forEach((l) => { delete l.no; }); } },
+  retsent: { no: (o, x) => x.sn.every((sn) => at(o, sn, 'rsend')) ? '' : CHANGED, go(o, x) { const ls = x.sn.map((sn) => at(o, sn, 'rsend')); ls.forEach((l) => { put(l, 'returning'); l.ref = x.ref; }); log(o, 'retsent', 'sales', x.ref + '. ' + serials(ls), x.photo); } },
+  credit: { no: (o, x) => x.sn.every((sn) => o.lenses.some((l) => l.sn === sn && toCredit(l))) ? '' : CHANGED, go(o, x) {
+    const ls = x.sn.map((sn) => o.lenses.find((l) => l.sn === sn && toCredit(l))); ls.forEach((l) => { Object.assign(l.ret, { set: x.as, no: x.cn || '' }, x.as === 'replace' && { rep: 1 }); });
+    log(o, 'credit', 'office', (x.as === 'replace' ? 'Replacement lens. The invoice stays' : 'Credit note ' + x.cn) + '. ' + serials(ls)); tidy(o);
+  } },
+  repl: { no: (o, x) => x.sn.every((sn) => o.lenses.some((l) => l.sn === sn && toReplace(l))) ? '' : CHANGED, go(o, x) { o.lenses.forEach((l) => { if (x.sn.includes(l.sn) && toReplace(l)) l.ret.rep = 2; }); log(o, 'repl', 'sales', 'As a new order, without payment'); tidy(o); } },
 };
-export const CAN = ['transit', 'at', 'collect', 'collected', 'returning'];   // a lens in one of these states can come back
-const clear = (l) => { Object.assign(l, { sn: '', expiry: '', lot: '', gtin: '', eye: false, photo: '' }, l.oldCyl && { cyl: null, oldCyl: false }); put(l, 'slot'); };
+export const CAN = ['transit', 'at', 'collect', 'collected', 'returning', 'rsend'];   // a lens in one of these states can come back
+const clear = (l) => { Object.assign(l, { sn: '', expiry: '', lot: '', gtin: '', eye: false, photo: '', gal: 0 }, l.oldCyl && { cyl: null, oldCyl: false }); put(l, 'slot'); };
 export const boxes = (o) => { const n = o.lenses.reduce((a, l) => a + pieces(l), 0); return o.lenses.some(isOvd) ? plural(n, 'piece') : plural(n, 'box'); };
 /* One invoice may cover two orders of the same hospital, but never two hospitals */
 export const billUsed = (v, o) => {
@@ -252,8 +318,8 @@ export function run(o, a, x = {}) {
   const act = { n: newId().slice(0, 8), a, x, t: now(), name: me(), role: role() };
   STEP[a].go(o, x); mark(o, act);
   if (OFFICE) {
-    (S.q[o.uid] ||= { base: o.rev || 0, acts: [] }).acts.push(act); const photo = x.photo || x.m?.photo;
-    if (photo?.startsWith('p:')) S.up.push({ id: photo, uid: o.uid, what: a === 'label' ? 'Label ' + x.sn : a === 'deliver' ? 'Signed copy' : x.m.method === 'bus' ? 'Bus slip' : 'POD' });
+    (S.q[o.uid] ||= { base: o.rev || 0, acts: [] }).acts.push(act); const up = (id, what) => { if (id?.startsWith('p:')) S.up.push({ id, uid: o.uid, what }); };
+    up(x.photo || x.m?.photo, { label: 'Label ' + x.sn, deliver: 'Signed copy', pay: 'Payment', letter: 'Feedback letter', retask: 'Customer letter', retsent: 'Return slip' }[a] || (x.m?.method === 'bus' ? 'Bus slip' : 'POD')); up(x.photo2, 'Damaged lens');
     onStep();
   }
   return '';
@@ -269,7 +335,7 @@ export function repeat(o, act) {
 export function create(d) {
   const o = {
     uid: OFFICE ? newId() : 'LT-' + String(S.seq++).padStart(4, '0'), id: '', rev: 0, type: d.type, srh: d.type === 'sample' ? d.srh : '', owner: AS ? AS.sales : me(),
-    hospital: place(d.cust), ...(d.way && { way: d.way }), ...(d.due && { due: d.due }), cust: { code: d.cust.code || '', name: d.cust.name, city: d.cust.city || '' }, isNew: !!d.isNew, note: d.note || '', pack: '', deliv: '', status: 'ordered', lenses: [], events: [],
+    hospital: place(d.cust), ...(d.way && { way: d.way }), ...(d.due && { due: d.due }), ...(d.rep && { rep: d.rep }), ...(d.lock && { lock: d.lock }), cust: { code: d.cust.code || '', name: d.cust.name, city: d.cust.city || '' }, isNew: !!d.isNew, note: d.note || '', pack: '', deliv: '', status: 'ordered', lenses: [], events: [],
   };
   if (!OFFICE) o.id = o.uid;
   const one = (kind, i, power, cyl) => ({ kind, i: i.i, power: power ?? null, cyl: cyl || null, ...(i.size && { size: i.size }), ...(i.axis && { axis: i.axis }), state: 'slot' });
@@ -282,15 +348,15 @@ export function create(d) {
     if (isOvd(i)) return; const first = d.standby && i === main;
     for (let n = i.sb ?? (first ? 1 : 0); n > 0; n--) o.lenses.push(one('standby', i, i.sp ?? (first ? d.standbyPower : null) ?? i.power, i.sc || (first && d.standbyCyl) || i.cyl));
   });
-  log(o, 'ordered', 'sales', [o.srh && srhT(o.srh), wanted(o), d.note].filter(Boolean).join('. ')); S.orders.unshift(o);
+  log(o, 'ordered', 'sales', [o.rep && 'Replacement for ' + o.rep, o.lock && 'URGENT, customer is locked: ' + o.lock.why, o.srh && srhT(o.srh), wanted(o), d.note].filter(Boolean).join('. ')); S.orders.unshift(o);
   if (OFFICE) { S.q[o.uid] = { base: 0, acts: [{ n: 'new', a: '', t: now() }] }; onStep(); }
   return o;
 }
 
 /* ---------- Who must act now on a lens that is out, and is it late? late: 0 on time, 1 soon, 2 late ---------- */
 export function duty(o, l) {
-  const s = l.state, picker = l.collector || o.deliv, cons = isCons(o);
-  const [r, who, why] = s === 'packed' ? (o.status === 'hold' ? o.hold.ask ? ['sales', o.owner, 'Decide about the standby'] : ['office', '', 'Waits for the standby'] : o.status === 'invoiced' ? ['delivery', o.pack, 'Pack it'] : o.status === 'packed' ? ['delivery', o.deliv, 'Dispatch it'] : ['office', '', 'Finish billing'])
+  const s = l.state, picker = l.collector || o.deliv, cons = isCons(o) && !l.ret;
+  const [r, who, why] = s === 'rask' ? ['office', '', 'Check the return'] : s === 'rsend' ? ['sales', o.owner, 'Send it by courier'] : s === 'returning' && l.ret?.how === 'self' ? ['sales', o.owner, 'Bring it to the office'] : s === 'packed' ? (o.status === 'hold' ? o.hold.ask ? ['sales', o.owner, 'Decide about the standby'] : ['office', '', 'Waits for the standby'] : o.status === 'invoiced' ? ['delivery', o.pack, 'Pack it'] : o.status === 'packed' ? ['delivery', o.deliv, 'Dispatch it'] : ['office', '', 'Finish billing'])
     : s === 'transit' ? (o.ship.method === 'hand' ? ['delivery', o.deliv, 'Deliver it'] : ['sales', o.owner, 'Confirm delivery'])
     : s === 'at' ? (l.kind === 'standby' && !l.informed ? ['office', '', 'Inform ' + o.owner] : ['sales', o.owner, l.follow ? 'Ask again on ' + day(l.follow) : 'Ask: used or not?'])
     : s === 'used' ? ['office', '', 'Bill it as ' + (l.as || 'commercial')] : s === 'collect' ? ['delivery', picker, 'Collect from hospital'] : s === 'collected' ? ['delivery', picker, 'Hand over to office'] : ['sales', o.owner, 'Sent back, not received yet'];
@@ -318,23 +384,29 @@ export function wish(o) {
 }
 /* The same with the full date, for the history and for WhatsApp */
 export const wanted = (o) => [o.due && 'Deliver before ' + when(o.due), o.way && METHODS[o.way]].filter(Boolean).join(', ');
-export const isLate = (o) => !DONE.includes(o.status) && (dueLate(o) || (o.status === 'hold' ? o.hold.date < iso(now()) : o.lenses.some((l) => isOpen(l) && duty(o, l).late === 2) || (['ordered', 'confirmed', 'invoiced', 'packed', 'dispatched'].includes(o.status) && !consOut(o) && days(o.events.at(-1).t) >= LIMIT.manager)));
+export const isLate = (o) => !DONE.includes(o.status) && (dueLate(o) || payWorst(o) < 0 || (letterOpen(o) && letterLeft(o) < 0) || (o.status === 'hold' ? o.hold.date < iso(now()) : o.lenses.some((l) => isOpen(l) && duty(o, l).late === 2) || (['ordered', 'confirmed', 'invoiced', 'packed', 'dispatched'].includes(o.status) && !consOut(o) && days(o.events.at(-1).t) >= LIMIT.manager)));
+/* What is still missing when every lens is finished */
+export const payText = (o) => { const e = payable(o).filter((x) => !x.p).sort((a, b) => payLeft(a) - payLeft(b))[0]; return e ? 'Payment by ' + day(payBy(e)) + ', ' + nLeft(payLeft(e)) : 'Office to check the payment'; };
+export const letterText = (o) => 'Feedback letter by ' + day(letterBy(o)) + ', ' + nLeft(letterLeft(o));
+export function owing(o) {
+  return o.lenses.some(toCredit) ? 'Office to make the credit note' : o.lenses.some(toReplace) ? o.owner + ' to order the replacement' : payable(o).length ? payText(o) : letterOpen(o) ? letterText(o) : 'Nothing is open';
+}
 export const stepNo = (o) => { const i = STEPS.findIndex((s) => s[0] === (o.status === 'packed' ? 'invoiced' : o.status)); return i < 0 ? 0 : i; };
 /* The one line that says what this order is waiting for */
 export function waiting(o) {
   const open = o.lenses.filter(isOpen).length;
   return ({
-    ordered: () => 'Office to confirm', hold: () => o.hold.ask ? o.owner + ' to decide: no standby in stock' : o.hold.reason + ', expected ' + day(o.hold.date), confirmed: () => 'Office to scan and bill',
+    ordered: () => blocked(o) ? 'Office to allow this urgent order' : 'Office to confirm', hold: () => o.hold.ask ? o.owner + ' to decide: no standby in stock' : o.hold.reason + ', expected ' + day(o.hold.date), confirmed: () => 'Office to scan and bill',
     invoiced: () => o.pack + (o.pack === o.deliv ? ' to pack and dispatch' : ' to pack'), packed: () => o.deliv + ' to dispatch',
     dispatched: () => o.ship.method === 'hand' ? o.deliv + ' to deliver' : o.owner + ' to confirm delivery',
-    delivered: () => plural(open, 'lens') + ' still open' + (isCons(o) ? ', ' + leftText(o) : ''), closed: () => 'Every lens is closed', rejected: () => o.reason, cancelled: () => 'Stopped by ' + o.events.at(-1).who,
+    delivered: () => settling(o) ? owing(o) : plural(open, 'lens') + ' still open' + (isCons(o) ? ', ' + leftText(o) : ''), closed: () => 'Nothing is open', rejected: () => o.reason, cancelled: () => 'Stopped by ' + o.events.at(-1).who,
   })[o.status]();
 }
 
 /* ---------- Sample data, made with the same rules ---------- */
 export function seed() {
   const keep = S || {}, any = (l) => new Proxy(l, { get: (t, i) => t[+i % t.length] }), D1 = any(STAFF.sales), O1 = any(STAFF.office), V = any(STAFF.delivery);
-  S = { ...EMPTY(), seq: 97, me: keep.me || null, staff: keep.staff || null, pins: keep.pins || {}, camOk: keep.camOk, zoom: keep.zoom };
+  S = { ...EMPTY(), seq: 92, me: keep.me || null, staff: keep.staff || null, pins: keep.pins || {}, camOk: keep.camOk, zoom: keep.zoom };
   const base = Date.now(), H = 36e5; let t0;
   const on = (d, h, f) => { T = base - d * DAY + h * H; AS = t0; const r = f(); T = AS = null; return r; }, step = (o, d, h, a, x) => on(d, h, () => { AS = { ...t0, role: a === 'reply' || a === 'later' ? 'sales' : '' }; const why = STEP[a].no(o, x || {}); if (why) throw new Error(a + ': ' + why); STEP[a].go(o, x || {}); });
   let sn = 900010210;
@@ -349,7 +421,13 @@ export function seed() {
   };
   const hand = { m: { method: 'hand', photo: '' } }, cour = (pod) => ({ m: { method: 'courier', courier: 'Demo Courier', pod, link: '', photo: 'sample' } }), nurse = { by: 'OT nurse', photo: 'sample' };
 
-  let o = mk(12, 0, 4, 2, 'consignment', 3, [['PLHFD6', 21], ['HFYD', 22, 2, 1.5], ['ASHFY600', 23, 2]]);
+  /* Older orders: one invoice over 70 days, one payment to check, one that is paid, and two samples that need a letter */
+  let o = mk(76, 0, 0, 0, 'commercial', 5, [['ASHFY600', 21, 2]]); bill(o, 76, .5, 'INV-D/1804', 0); step(o, 76, 2, 'dispatch', hand); step(o, 76, 4, 'deliver', nurse);
+  o = mk(64, 0, 1, 1, 'commercial', 3, [['PLHFD6', 22]]); bill(o, 64, .5, 'INV-D/1862', 1); step(o, 64, 2, 'dispatch', cour('DEMO550812')); step(o, 63, 0, 'deliver', { by: 'Pharmacy', photo: '' }); step(o, .4, 0, 'pay', { no: ['INV-D/1862'], g: 'demo1', ref: 'NEFT DEMO77120', photo: 'sample' });
+  o = mk(45, 0, 0, 1, 'commercial', 1, [['ASHFY600', 22]]); bill(o, 45, .5, 'INV-D/1977', 2); step(o, 45, 2, 'dispatch', hand); step(o, 45, 4, 'deliver', nurse); step(o, 12, 0, 'pay', { no: ['INV-D/1977'], g: 'demo2', ref: 'CHEQUE DEMO00451', photo: 'sample' }); step(o, 11, 0, 'payok', { yes: ['INV-D/1977'], not: [] });
+  o = mk(34, 0, 4, 0, 'sample', 2, [['PLHFD6', 21]], false, 'SRH-DEMO-021'); bill(o, 34, .5, 'INV-D/2040', 0); step(o, 34, 2, 'dispatch', cour('DEMO551020')); step(o, 33, 0, 'deliver', { by: 'Pharmacy', photo: '' });
+  o = mk(24, 0, 0, 2, 'sample', 1, [['DIHFY600', 20.5]], false, 'SRH-DEMO-030'); bill(o, 24, .5, 'INV-D/2099', 1); step(o, 24, 2, 'dispatch', hand); step(o, 24, 4, 'deliver', nurse);
+  o = mk(12, 0, 4, 2, 'consignment', 3, [['PLHFD6', 21], ['HFYD', 22, 2, 1.5], ['ASHFY600', 23, 2]]);
   bill(o, 12, .5, 'DC-D/0311', 1); step(o, 12, 3, 'dispatch', cour('DEMO551201')); step(o, 11, 0, 'deliver', { by: 'Store in-charge', photo: '' });
   step(o, 7, 0, 'reply', { used: [o.lenses[0].sn], back: [], as: 'commercial', price: null }); step(o, 6.5, 0, 'usedbill', { sn: [o.lenses[0].sn], no: 'INV-D/2204' });
   step(o, 5, 0, 'reply', { used: [], back: [o.lenses[3].sn], how: 'sent', ref: 'Demo Courier, POD DEMO551377' }); step(o, 3, 0, 'back', { sn: o.lenses[3].sn });

@@ -88,12 +88,12 @@ function put(doc) {
 /* ---------- Photos go one by one, after the steps ---------- */
 const b64 = (blob) => new Promise((ok, bad) => { const f = new FileReader(); f.onload = () => ok(f.result.slice(f.result.indexOf(',') + 1)); f.onerror = () => bad(f.error); f.readAsDataURL(blob); });
 async function photos() {
-  if (sending) return; sending = true;
+  if (sending) return; sending = true; const sent = new Set();   // one payment slip can belong to several orders
   try {
     for (const u of [...S.up]) {
       const o = find(u.uid); if (o && !o.id) continue; const b = o && await readPhoto(u.id).catch(() => null);
-      if (b) { const r = await ask({ a: 'photoadd', id: u.id, order: o.id, name: o.id + ' ' + u.what, data: await b64(b) }, 120000); if (r.error && r.error !== 'bad') throw new Error(r.error); }
-      S.up = S.up.filter((x) => x.id !== u.id); save(); onNet();
+      if (b) { const r = await ask({ a: 'photoadd', id: u.id, order: o.id, name: o.id + ' ' + u.what, data: sent.has(u.id) ? '' : await b64(b) }, 120000); if (r.error && r.error !== 'bad') throw new Error(r.error); }
+      sent.add(u.id); S.up = S.up.filter((x) => x.id !== u.id || x.uid !== u.uid); save(); onNet();
     }
   } catch { /* tried again with the next message */ }
   sending = false; onNet();

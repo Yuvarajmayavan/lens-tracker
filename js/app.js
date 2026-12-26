@@ -94,17 +94,18 @@ const on = {
   new: sh.newOrder, again: sh.orderAgain, seen: (id) => tap(id, 'seen', 'Removed from your tasks. It stays in the dashboard'), pickhos: sh.pickHospital, pickitem: (i) => sh.pickItem(+i),
   addline: () => { const d = sh.draft(); d.items.push({ i: '', power: '', cyl: '', size: '', axis: '', qty: 1, price: '', sb: 1, sp: '', sc: '' }); sh.drawLines(); sh.pickItem(d.items.length - 1); },
   delline: (i) => { sh.draft().items.splice(+i, 1); sh.drawLines(); $('lines').querySelector('button').focus(); }, less: (i, b) => count(i, b, -1), more: (i, b) => count(i, b, 1),
-  cancel: sh.cancelSheet, cancelyes: sh.cancelOrder, reply: sh.replySheet, later: sh.laterSheet, allused: () => sh.allUses('used'), allback: () => sh.allUses('back'), deliver: sh.deliverSheet,
+  pay: sh.paySheet, replace: sh.replace, ret: (id) => find(id) ? sh.retSheet(id) : sh.retOld(id), retpick: sh.pickReturn, retsent: sh.retSent, retseen: (id) => tap(id, 'retseen', 'Removed from your tasks'), cancel: sh.cancelSheet, cancelyes: sh.cancelOrder, reply: sh.replySheet, later: sh.laterSheet, allused: () => sh.allUses('used'), allback: () => sh.allUses('back'), deliver: sh.deliverSheet,
   /* office */
   confirm: (id) => tap(id, 'confirm', 'Confirmed. Now scan and bill', { label: 'Undo', go: () => on.unconfirm(id) }),
   unconfirm: (id) => { if (!canUnconfirm(find(id))) return toast('Boxes are already scanned, so this cannot be undone'); tap(id, 'unconfirm', 'Confirm undone'); },
   hold: (id) => sh.reasonSheet(id, true), reject: (id) => sh.reasonSheet(id, false), stop: sh.stopSheet, sbyask: sh.sbyAsk, sbyans: sh.sbyAns, assign: sh.assignSheet, inform: sh.informSheet, usedbill: sh.usedSheet, back: sh.scanBack,
   bill: (id) => { const o = find(id); sh.billSheet(id); if (!o.lenses.some((l) => l.sn) && o.lenses.some((l) => l.power != null)) sh.scanBill(id); }, scanbill: sh.scanBill, unscan: sh.unscan, count: sh.countOvd, eye: answer, noask: () => $('ask').close(), askitem: sh.askItem,
+  paycheck: sh.payCheck, paid: sh.paidSheet, allow: sh.allowSheet, letter: sh.letterSheet, retcheck: sh.retCheck, retno: sh.retNo, credit: sh.creditSheet,
   lenslist: sh.lensListSheet, addlens: sh.addLensSheet, droplens: sh.removeLens,
   /* delivery person */
   dispatch: sh.startDispatch, scandisp: sh.scanDispatch, packovd: sh.packOvd, collect: sh.scanCollect,
   /* scanner and photos */
-  closescan: closeScan, startcam: startCam, zoomcam: zoomCam, torch: flipTorch, samplebox: (raw) => gotCode(IOLParser.parse(raw, 'qr_code')), samplephoto: () => { sh.setPhoto('sample'); touched(); },
+  closescan: closeScan, startcam: startCam, zoomcam: zoomCam, torch: flipTorch, samplebox: (raw) => gotCode(IOLParser.parse(raw, 'qr_code')), samplephoto: (n) => { sh.setPhoto('sample', n); touched(); },
   photo: async (ref, b) => { if (!await openPhoto(ref, b.dataset.name)) b.replaceWith(Object.assign(document.createElement('span'), { className: 'sm mut', textContent: noPhoto() })); },
   closeview: () => $('view').close(), zin: () => zoomBy(1.5), zout: () => zoomBy(1 / 1.5),
   /* messages, app and demo */
@@ -125,7 +126,7 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.id === 'typed') { typed($('tsn').value); $('tsn').value = ''; } else if (e.target.id === 'askF') sh.saveAsk(); else form?.submit?.(); });
 
 /* ---------- Typing and choosing ---------- */
-const TEXT = ['nn', 'nc', 'note', 'srh', 'dt', 'due'];
+const TEXT = ['nn', 'nc', 'note', 'srh', 'dt', 'due', 'uwhy'];
 document.addEventListener('input', (e) => {
   const t = e.target, d = sh.draft(); if (t.id === 'find') { view.q = t.value; view.n = 40; drawList(); return; }
   if (t.id === 'pickQ') return drawPick();
@@ -141,14 +142,17 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'mine') { S.mine = t.checked; save(); render(); }
   if (t.name === 'oway') { d.way = t.value; sh.fitOrder(); } if (t.id === 'due') { d.due = t.value; sh.fitOrder(); if (t.value === 'pick') $('dt').focus(); }
   if (t.name === 'otype') { d.type = t.value; d.items.forEach((x, i) => mark('m' + i, '')); sh.fitOrder(); } if (t.name === 'oprice') { d.price = t.value; sh.fitOrder(); if (t.value === 'custom') $('customF').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } if (t.name === 'ogst') { d.gst = t.value === 'with'; sh.fitOrder(); }
+  if (t.id === 'urgent') { d.urgent = t.checked; sh.fitOrder(); if (t.checked) $('uwhy').focus(); }
+  if (/^pv-/.test(t.name)) return sh.fitPay(); if (t.name === 'rk' || t.id === 'rwhy') sh.fitRet(); if (t.name === 'cas') sh.fitCredit(t.value); if (t.name === 'rhow' && $('rcol')) $('rcol').hidden = t.value !== 'collect';
   if (t.name === 'sby') sh.fitSby(t.value); if (t.name === 'method') sh.fitMethod(t.value); if (t.closest('#uses') || ['as', 'uprice', 'how'].includes(t.name)) sh.fitReply();
   if (t.id === 'rfile' && t.files[0]) { const f = t.files[0]; t.value = ''; $('rows').value = await f.text(); mark('rows', ''); touched(); }
   if (t.id === 'sfile' && t.files[0]) { const f = t.files[0]; t.value = ''; photoCode(f); }
-  if (t.id === 'pfile' && t.files[0]) {
-    const f = t.files[0], open = form; t.value = ''; let b;
-    try { b = await createImageBitmap(f); } catch { return mark('pfile', 'This photo could not be opened. Try again.'); }
-    try { const id = await keepPhoto(resize(b, b.width, b.height, PHOTO.side)); if (open === form) { sh.setPhoto(id); touched(); } }
-    catch { mark('pfile', 'The photo was not saved. Storage on this phone is full or blocked.'); }
+  if (t.id === 'gfile' && t.files[0]) { const f = t.files[0]; t.value = ''; photoCode(f, true); }
+  if (/^p(file|gal)2?$/.test(t.id) && t.files[0]) {
+    const f = t.files[0], open = form, n = t.id.endsWith('2') ? '2' : ''; t.value = ''; let b;
+    try { b = await createImageBitmap(f); } catch { return mark('pfile' + n, 'This photo could not be opened. Try again.'); }
+    try { const id = await keepPhoto(resize(b, b.width, b.height, PHOTO.side)); if (open === form) { sh.setPhoto(id, n); touched(); } }
+    catch { mark('pfile' + n, 'The photo was not saved. Storage on this phone is full or blocked.'); }
   }
 });
 
