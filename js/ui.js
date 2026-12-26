@@ -80,7 +80,7 @@ const tell = (t) => { if (document.ariaNotify) document.ariaNotify(t); else $('l
 let undo = null, timer = 0, before = null;
 export function toast(text, more) {
   const t = $('toast'), b = $('toastB'); if (!t.contains(document.activeElement)) before = document.activeElement; undo = more?.go || null; $('toastT').textContent = text; b.hidden = !more; b.textContent = more?.label || '';
-  if (t.showPopover) { if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); }
+  if (t.showPopover) { if (t.matches(':popover-open')) t.hidePopover(); t.classList.toggle('top', !!more?.top); t.showPopover(); }   // top: new work from other phones, so it does not cover the buttons
   tell(text + (more ? '. Actions available' : '')); hideLater(more ? (more.stay ? 0 : 9000) : 4500);
 }
 const hideLater = (ms) => { clearTimeout(timer); if (ms) timer = setTimeout(() => { if ($('toast').matches(':is(:hover, :focus-within)')) hideLater(2000); else hideToast(); }, ms); };

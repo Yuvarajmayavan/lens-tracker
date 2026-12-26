@@ -300,7 +300,8 @@ details.more summary{display:inline-flex;align-items:center;gap:.4rem;min-height
 
 /* ---------- Messages ---------- */
 #toast{position:fixed;inset:auto auto calc(var(--nav) + 1rem + var(--sb)) 50%;translate:-50% 0;width:max-content;max-width:calc(100vw - 2rem);margin:0;border:0;padding:.375rem .375rem .375rem 1.125rem;border-radius:1rem;background:light-dark(#0e1424,#eef1fa);color:light-dark(#fff,#0e1424);font-weight:600;align-items:center;gap:.75rem;opacity:0;box-shadow:0 8px 28px rgb(7 11 24/.3);transition-property:opacity,display,overlay;transition-duration:.2s;transition-behavior:allow-discrete}
-body:has(#fab:not([hidden])) #toast{bottom:calc(var(--nav) + 5.5rem + var(--sb))}
+body:has(#fab:not([hidden])) #toast:not(.top){bottom:calc(var(--nav) + 5.5rem + var(--sb))}
+#toast.top.top{inset:calc(4rem + var(--st)) auto auto 50%}
 #toast:popover-open{display:flex;opacity:1}@starting-style{#toast:popover-open{opacity:0}}#toast span{padding-block:.625rem}@supports not selector(:popover-open){#toast{display:none}}#toast .ib{background:none;color:inherit;margin-inline-start:-.375rem}#toastB{border:0;border-radius:.75rem;min-height:2.75rem;padding:.25rem 1rem;font-weight:700;background:light-dark(#2a3350,#cfd7ee);color:inherit}
 @media (forced-colors:active){:is(#toast,.sheet,.card,.orow,.list,.quick){border:1px solid CanvasText}:is(.b,.fab,.chips button){border:1px solid ButtonText}.chips [aria-pressed=true]{border:3px solid Highlight}}
 
@@ -308,7 +309,7 @@ body:has(#fab:not([hidden])) #toast{bottom:calc(var(--nav) + 5.5rem + var(--sb))
 @media (min-width:60rem){
   :root{--rail:6.5rem;--gx:2rem}.in{width:min(100%,78rem)}
   .nav{inset:0 auto 0 0;width:var(--rail);border:0;border-inline-end:1px solid var(--line);padding:1.25rem 0;z-index:8}.nav ul{grid-template-columns:1fr;gap:.75rem}.nav button{min-height:4.25rem}.nav ul::before{top:calc(anchor(top) + .5rem)}.nav em{top:.375rem}
-  .fab{bottom:2rem;right:2rem}.pane{padding-bottom:7rem}#toast,body:has(#fab:not([hidden])) #toast{bottom:2rem}
+  .fab{bottom:2rem;right:2rem}.pane{padding-bottom:7rem}#toast:not(.top),body:has(#fab:not([hidden])) #toast:not(.top){bottom:2rem}
   .cols{grid-template-columns:repeat(auto-fill,minmax(21rem,1fr));gap:2rem 1.5rem;align-items:start}.olist{grid-template-columns:repeat(auto-fill,minmax(24rem,1fr))}.find,.chips{max-width:42rem}
   .sheet{width:31rem;height:100dvh;max-height:none;margin:0 0 0 auto;border-radius:1.5rem 0 0 1.5rem}.sh::before{content:none}.sh{touch-action:auto;padding-top:1.5rem}
   #scan{width:31rem;margin:0 0 0 auto}

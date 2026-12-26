@@ -170,7 +170,7 @@ function news(n) {
   if (!S.me || (!n.length && !n.lists && !n.own && !n.fresh && !n.first)) return; const now = countTasks(role(), S.me.name), more = now - tasksNow, had = tasksNow; tasksNow = now;
   if (dialogOpen() || document.activeElement?.id === 'find') { waiting = true; return; }
   if (n.length || n.fresh || n.first) vt('list', render); else render();
-  if (n.length && !n.first && more > 0 && had >= 0) { const o = n.find((x) => x.status === 'ordered') || n[0]; toast((role() === 'office' && o.status === 'ordered' ? 'New order from ' + o.owner + ', ' : 'New task, ') + o.hospital, { label: 'Open', go: () => sh.detail(o.uid) }); try { navigator.vibrate?.([80, 60, 80]); } catch { /* no vibration */ } }
+  if (n.length && !n.first && more > 0 && had >= 0) { const o = n.find((x) => x.status === 'ordered') || n[0]; toast((role() === 'office' && o.status === 'ordered' ? 'New order from ' + o.owner + ', ' : 'New task, ') + o.hospital, { label: 'Open', top: true, go: () => sh.detail(o.uid) }); try { navigator.vibrate?.([80, 60, 80]); } catch { /* no vibration */ } }
 }
 /* What came while a sheet was open is drawn when it closes */
 document.addEventListener('close', () => { if (waiting && !dialogOpen()) { waiting = false; setTimeout(() => { if (!dialogOpen()) render(); }, 300); } }, true);
